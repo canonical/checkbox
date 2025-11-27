@@ -46,18 +46,8 @@ _description:
          INTERRUPTS_BUTTONS=s1 button|s2 button for the button name that with space in between
 estimated_duration: 0.02
 plugin: resource
-environ: INTERRUPTS_BUTTONS
-command: resource_wrapper.sh -- resource_interrupts_button_mapping.sh
-
-id: check_interrupts_button_mapping_resource
-_summary: Check interrupts button mapping resource generation
-plugin: shell
-category_id: button
-imports: from com.canonical.plainbox import manifest
-requires: manifest.has_button == 'True'
-estimated_duration: 0.02
-environ: INTERRUPTS_BUTTONS
-command: resource_interrupts_button_mapping.sh
+command:
+    interrupts_button_test.py --dump-resources "$INTERRUPTS_BUTTONS"
 
 unit: template
 template-resource: ce-oem-interrupts-button-mapping

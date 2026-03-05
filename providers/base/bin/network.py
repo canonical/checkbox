@@ -61,6 +61,7 @@ class IPerfPerformanceTest(object):
         interface,
         target,
         fail_threshold,
+        overall_fail_threshold,
         cpu_load_fail_threshold,
         iperf3,
         num_threads,
@@ -77,6 +78,7 @@ class IPerfPerformanceTest(object):
         self.target = target
         self.protocol = protocol
         self.fail_threshold = fail_threshold
+        self.overall_fail_threshold = overall_fail_threshold
         self.cpu_load_fail_threshold = cpu_load_fail_threshold
         self.iperf3 = iperf3
         self.num_threads = num_threads
@@ -1211,6 +1213,16 @@ TEST_TARGET_IPERF = iperf-server.example.com
             "IPERF Test ONLY. Set the failure threshold (Percent of maximum "
             "theoretical bandwidth) as a number like 80.  (Default is "
             "%(default)s)"
+        ),
+    )
+    test_parser.add_argument(
+        "--overall-fail-threshold",
+        type=int,
+        default=50,
+        help=(
+            "IPERF Test ONLY. Set the overall failure threshold (percent of "
+            "maximum theoretical bandwidth, averaged across all runs). "
+            "(Default is %(default)s)"
         ),
     )
     test_parser.add_argument(

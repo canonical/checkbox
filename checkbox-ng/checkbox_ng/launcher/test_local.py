@@ -29,6 +29,7 @@ from checkbox_ng.launcher.local import (
     LegacyLauncher,
     ResumeInstead,
 )
+from plainbox.impl.config import Configuration
 
 
 class TestLauncher(TestCase):
@@ -722,6 +723,7 @@ class TestLauncher(TestCase):
 
     @patch("checkbox_ng.launcher.local.load_configs")
     @patch("checkbox_ng.launcher.local.Colorizer", new=MagicMock())
+    @patch("checkbox_ng.launcher.local.time.sleep", new=Mock())
     def test_invoked_resume(self, load_config_mock):
         self_mock = MagicMock()
         self_mock._auto_resume_session.return_value = False
@@ -909,10 +911,20 @@ class TestLauncher(TestCase):
 
 
 @patch("os.makedirs", new=MagicMock())
+@patch("checkbox_ng.launcher.local.time.sleep", new=Mock())
 class TestLauncherReturnCodes(TestCase):
     def setUp(self):
+        load_configs_mock = patch(
+            "checkbox_ng.launcher.local.load_configs",
+            return_value=Configuration(),
+        )
+        load_configs_mock.start()
+        self.addCleanup(load_configs_mock.stop)
         self.launcher = LegacyLauncher()
+        self.launcher._configure_restart = Mock()
+        self.launcher._prepare_transports = Mock()
         self.launcher._maybe_rerun_jobs = Mock(return_value=False)
+        self.launcher._maybe_auto_rerun_jobs = Mock(return_value=False)
         self.launcher._auto_resume_session = Mock(return_value=False)
         self.launcher._resume_session_via_resume_params = Mock(
             return_value=False

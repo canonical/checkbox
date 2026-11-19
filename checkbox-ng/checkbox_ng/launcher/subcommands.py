@@ -58,6 +58,7 @@ from plainbox.impl.transport import (
     get_all_transports,
 )
 from plainbox.impl.unit.testplan import TestPlanUnitSupport
+from plainbox.impl.unit.unit import Unit
 
 _ = Launcher
 _ = gettext.gettext

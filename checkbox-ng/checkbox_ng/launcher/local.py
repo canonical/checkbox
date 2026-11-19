@@ -84,7 +84,8 @@ class LegacyLauncher(MainLoopStage, ReportsStage):
 
         print("Checkbox local has been deprecated and will be removed soon")
         print("Refrain from using this in production")
-        time.sleep(5)
+        if os.getenv("DISABLE_LEGACY_CHECKBOX_BROWNOUT", "0") == "0":
+            time.sleep(5)
 
         self.configuration = load_configs(ctx.args.launcher)
         logging_level = {

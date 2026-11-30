@@ -50,6 +50,40 @@ def create_encoder_psnr_project(args: argparse.Namespace):
     )
 
 
+def create_transform_rotate_and_flip_project(args: argparse.Namespace):
+    """
+    Create the rotate/flip pipeline project for Genio: the generic
+    v4l2convert pipeline, plus explicit NV12/bt601 caps on genio-350.
+
+    The genio-350 MDP (v4l2convert) rejects bt709 colorimetry at SD
+    resolutions ("Device wants 2:4:5:4 colorimetry"), so without these
+    caps the rotate 90/270 pipeline into v4l2h264enc never prerolls.
+    """
+    # Imported here: the scenario script itself dispatches to this hook.
+    from gst_transform_rotate_and_flip import (
+        GenericTransformRotateAndFlipProject,
+    )
+
+    if args.platform != "genio-350":
+        return GenericTransformRotateAndFlipProject(args)
+
+    class Genio350TransformRotateAndFlipProject(
+        GenericTransformRotateAndFlipProject
+    ):
+        def _transform_pipeline_builder(self) -> str:
+            # Only the rotate 90/270 pipeline carries these raw caps.
+            return (
+                super()
+                ._transform_pipeline_builder()
+                .replace(
+                    "! video/x-raw,width=",
+                    "! video/x-raw,format=NV12,colorimetry=bt601,width=",
+                )
+            )
+
+    return Genio350TransformRotateAndFlipProject(args)
+
+
 class GenioProject(BaseCodecProject):
     """
     Genio project manages platforms and codecs, and handles

@@ -74,14 +74,13 @@
   "gst_transform_rotate_and_flip": [
     {
       "encoder_plugin": "v4l2h264enc",
-      "actions": [
-        "rotate_90",
-        "rotate_180",
-        "rotate_270",
-        "vertical_flip",
-        "horizontal_flip"
-      ],
+      "actions": ["rotate_180", "vertical_flip", "horizontal_flip"],
       "resolutions": [{ "width": 1920, "height": 1080, "fps": 60 }]
+    },
+    {
+      "encoder_plugin": "v4l2h264enc",
+      "actions": ["rotate_90", "rotate_270"],
+      "resolutions": [{ "width": 640, "height": 480, "fps": 30 }]
     }
   ]
 }

@@ -21,6 +21,7 @@ It talks with BlueZ stack using dbus.
 """
 
 import logging
+from typing import Mapping, Optional
 
 import dbus
 import dbus.service
@@ -207,13 +208,24 @@ class BtAdapter:
 
 
 class BtDevice:
-    def __init__(self, dbus_iface, bt_mgr, properties=None):
+    def __init__(
+        self,
+        dbus_iface: dbus.Interface,
+        bt_mgr: BtManager,
+        properties: Optional[Mapping[str, object]] = None,
+    ) -> None:
         self._if = dbus_iface
+        self._obj: Mapping[str, object]
         if properties is None:
-            properties = bt_mgr.get_object_by_path(self._if.object_path)[
-                DEVICE_IFACE
-            ]
-        self._obj = properties
+            path = dbus_iface.object_path
+            try:
+                self._obj = bt_mgr.get_object_by_path(path)[DEVICE_IFACE]
+            except KeyError as exc:
+                raise BtException(
+                    f"No {DEVICE_IFACE} interface at {path}. Scan again."
+                ) from exc
+        else:
+            self._obj = properties
         self._bt_mgr = bt_mgr
         self._prop_if = bt_mgr.get_prop_iface(dbus_iface)
         self._pair_outcome = None
@@ -224,7 +236,7 @@ class BtDevice:
     def __repr__(self):
         return f"<BtDevice name:{self.name}, address:{self.address}>"
 
-    def _raise_if_device_gone(self, error):
+    def _raise_if_device_gone(self, error: Exception) -> None:
         if (
             isinstance(error, dbus.exceptions.DBusException)
             and error.get_dbus_name()

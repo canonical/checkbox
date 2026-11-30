@@ -81,6 +81,20 @@ class BtHelperTests(unittest.TestCase):
             device.pair()
         iface.Pair.assert_not_called()
 
+    def test_device_lookup_without_device_interface(self):
+        helper = self.bt_helper
+        path = "/org/bluez/hci0/dev_00_11_22_33_44_55"
+        manager = helper.BtManager.__new__(helper.BtManager)
+        manager._manager = Mock()
+        iface = Mock(object_path=path)
+        for objects in ({}, {path: {helper.ADAPTER_IFACE: {}}}):
+            with self.subTest(objects=objects):
+                manager._manager.GetManagedObjects.return_value = objects
+                with self.assertRaises(helper.BtException) as raised:
+                    helper.BtDevice(iface, manager)
+                self.assertIn(path, str(raised.exception))
+                self.assertIn(helper.DEVICE_IFACE, str(raised.exception))
+
     def test_trust_denied_is_not_reported_as_device_disappearance(self):
         manager = Mock()
         iface = Mock()

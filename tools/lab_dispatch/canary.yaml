@@ -16,12 +16,12 @@ test_data:
     curl -Ls -o install_tools.sh https://raw.githubusercontent.com/canonical/certification-lab-ci-tools/main/install_tools.sh
     export TOOLS_PATH=tools
     source install_tools.sh $TOOLS_PATH
-    wait_for_ssh --allow-degraded
-    wait_for_snap_changes
-    _run wait_for_packages_complete
+    wait-for-ssh --allow-degraded
+    wait-for-snap-changes
+    wait-for-packages-complete --times 180 --delay 10
     _run clean_machine --im-sure
 
-    install_checkbox_snaps checkbox=$CHECKBOX_FRONTEND_TRACK/edge
+    install-checkbox-snaps checkbox=$CHECKBOX_FRONTEND_TRACK/edge
 
     cat <<EOF > checkbox-launcher
     [launcher]

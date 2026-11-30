@@ -303,10 +303,8 @@ jobs:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
           git clone --depth 1 https://github.com/canonical/hwcert-jenkins-tools
-          REVISION=$(PYTHONPATH=hwcert-jenkins-tools/version-published python3 -c \
-            'import sys, snap_info_utility as s; print(s.get_revision_at_offset(sys.argv[1], "."))' \
-            "$VERSION" | tail -n 1)
-          echo "revision=$REVISION" >> "$GITHUB_OUTPUT"
+          python3 hwcert-jenkins-tools/version-published/checkout_to_version.py . "$VERSION"
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # A branch moved with GITHUB_TOKEN does not trigger workflows, so the
       # beta release workflow is started explicitly
       - name: Move the beta branch and start the beta release

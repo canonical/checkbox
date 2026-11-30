@@ -70,7 +70,7 @@ class TestKernelPackageResource(unittest.TestCase):
 
         self.assertIn(
             "/var/lib/snapd/hostfs/var/lib/dpkg",
-            mock_check_output.call_args.args[0],
+            mock_check_output.call_args[0][0],
         )
         mock_print.assert_has_calls(
             [call("name: linux"), call("type: deb"), call("release: 24.04")]

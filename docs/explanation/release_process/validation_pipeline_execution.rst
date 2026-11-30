@@ -57,39 +57,46 @@ architecture).
 
 
 
-There are multiple entities participating in the chain of validating a Checkbox snap.
+Each device job in the canary workflow submits its own Testflinger job, so
+the following happens once for every device, and again for the devices of a
+retried target. The Testflinger agent runs the test commands in a Docker
+container, which acts as the Checkbox controller. Checkbox is installed on the
+device under test (DUT) after provisioning, from the edge channel of the
+target's track.
 
 .. mermaid::
 
     sequenceDiagram
 
-        participant Pipeline as Checkbox canary workflow
+        participant Workflow as Canary workflow (device job)
         participant TServer as Testflinger server
         participant TAgent as Testflinger agent
-        participant Docker as Docker container (Checkbox Controller)
-        participant Device as Device Under Test
-        participant CAgent as Checkbox agent
-        note over Device,CAgent: same device
+        participant Docker as Docker container (Checkbox controller)
+        participant Device as Device under test (Checkbox agent)
 
-        activate Pipeline
-        Pipeline->>TServer: Submit testing job
+        Workflow->>TServer: Submit the Testflinger job
+        activate Workflow
         activate TServer
-        loop Poll for job
+        loop Poll for jobs
             TAgent-->>TServer: Check for available jobs
         end
+        TServer-->>TAgent: Assign the job
         activate TAgent
-        TAgent->>Device: Provision device & start Checkbox agent
+        TAgent->>Device: Provision the image from the provision data
         activate Device
-        activate CAgent
-        TAgent->>Docker: Run Checkbox controller
+        TAgent->>Docker: Run the test commands
         activate Docker
-        Docker->>CAgent: Start canary test plan
-        CAgent-->>Docker: Return test results
-        deactivate CAgent
-        Docker-->>TAgent: Report results
+        Docker->>Device: Install the Checkbox snaps from edge
+        Docker->>Device: Run the canary test plan (checkbox-cli control)
+        Device-->>Docker: Return the test results
+        deactivate Device
+        Docker-->>TAgent: Return the exit code and artifacts
         deactivate Docker
-        TAgent-->>TServer: Job completion status
+        TAgent-->>TServer: Report the job status and artifacts
         deactivate TAgent
-        TServer-->>Pipeline: Inform the workflow of the outcome
+        loop Poll for the job status
+            Workflow-->>TServer: Check if the job has finished
+        end
+        Workflow->>TServer: Download the artifacts
         deactivate TServer
-        deactivate Pipeline
+        deactivate Workflow

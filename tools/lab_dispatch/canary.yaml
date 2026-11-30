@@ -6,8 +6,9 @@ test_data:
   test_cmds: |
     #!/bin/bash
 
-    # The Testflinger agent is the Checkbox controller and the DUT is the
-    # Checkbox agent: commands run on the DUT through ssh (_run, _put).
+    # These commands run in a Docker container on the Testflinger agent
+    # host, which is the Checkbox controller. The DUT is the Checkbox agent:
+    # commands run on it through ssh (_run, _put).
     set -x
     set -e
     CHECKBOX_FRONTEND_TRACK="$CHECKBOX_TRACK"

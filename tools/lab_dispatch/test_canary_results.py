@@ -12,7 +12,7 @@ JOBS = [
     {"name": "uc24-amd64 on dell-1", "conclusion": "success"},
     {"name": "uc24-amd64 on dell-2", "conclusion": "failure"},
     {"name": "uc24-arm64 on rpi4", "conclusion": "failure"},
-    {"name": "uc24-arm64 on rpi400-arm64", "conclusion": "failure"},
+    {"name": "uc24-arm64 on cert-rpi400", "conclusion": "failure"},
     {"name": "Check if a retry is needed", "conclusion": "success"},
 ]
 
@@ -38,7 +38,7 @@ class CanaryResultsTests(unittest.TestCase):
         code, output, summary = self.run_stage("check", JOBS)
         self.assertEqual(code, 0)
         self.assertEqual(output, 'retry=["uc24-arm64"]\n')
-        self.assertIn("retrying rpi4 and rpi400-arm64 in 30 minutes", summary)
+        self.assertIn("retrying cert-rpi400 and rpi4 in 30 minutes", summary)
 
     def test_result_accepts_when_every_target_passed(self):
         jobs = JOBS + [

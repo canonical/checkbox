@@ -64,7 +64,7 @@ is an Ubuntu Core track and architecture:
   ``hp-elitebook-850-g8-notebook-pc-c28761``.
 * ``uc24-amd64``: ``dell-precision-tower-7820-c25401`` and
   ``dell-optiplex-3000-thin-client-c29189``.
-* ``uc24-arm64``: ``rpi4`` and ``rpi400-arm64``.
+* ``uc24-arm64``: ``rpi4`` and ``cert-rpi400``.
 
 Each device runs the same Testflinger job in its own workflow job, all at the
 same time. A target passes if the canary passes on at least one of its

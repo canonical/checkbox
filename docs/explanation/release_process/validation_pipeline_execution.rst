@@ -55,15 +55,6 @@ architecture).
         C -->|Fails on both devices of a target, twice| D
 
 
-
-
-Each device job in the canary workflow submits its own Testflinger job, so
-the following happens once for every device, and again for the devices of a
-retried target. The Testflinger agent runs the test commands in a Docker
-container, which acts as the Checkbox controller. Checkbox is installed on the
-device under test (DUT) after provisioning, from the edge channel of the
-target's track.
-
 .. mermaid::
 
     sequenceDiagram

@@ -40,10 +40,10 @@ with its ``promote`` input set. It can also be started manually; a manual run
 only moves the ``beta`` branch when its ``promote`` input is set.
 
 For manual runs, the dispatch form lets you override the queue and provision
-data of each device independently. The defaults are the devices listed below,
-so change only the fields for devices that need to be moved. Provision data
-must remain a Testflinger mapping string, for example ``{distro: noble}``.
-Automated runs use the configured defaults.
+data of each device independently. Change only the fields for devices that
+need to be moved. Provision data must remain a Testflinger mapping string, for
+example ``{distro: noble}``. Automated runs use the defaults configured in the
+workflow.
 
 Waiting for the packages
 ^^^^^^^^^^^^^^^^^^^^^^^^
@@ -57,19 +57,10 @@ packages of that version to be published.
 Testing platforms and specifications
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The workflow runs the canary test plan on three targets in parallel. A target
-is an Ubuntu Core track and architecture:
-
-* ``uc22-amd64``: ``hp-elitebook-850-g8-notebook-pc-c28760`` and
-  ``hp-elitebook-850-g8-notebook-pc-c28761``.
-* ``uc24-amd64``: ``dell-precision-tower-7820-c25401`` and
-  ``dell-optiplex-3000-thin-client-c29189``.
-* ``uc24-arm64``: ``rpi4`` and ``cert-rpi400``.
-
-Each device runs the same Testflinger job in its own workflow job, all at the
-same time. A target passes if the canary passes on at least one of its
-devices. If it fails on all of them, the workflow waits 30 minutes and retries
-the devices of that target once.
+The workflow runs the canary test plan on three Ubuntu Core track and
+architecture targets in parallel. A target passes if the canary passes on at
+least one of its devices. If it fails on all of them, the workflow waits
+30 minutes and retries.
 
 The :doc:`canary_pipeline` describes the workflow jobs and the
 :doc:`validation_job_example` describes the Testflinger job.

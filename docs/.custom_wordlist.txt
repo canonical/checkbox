@@ -17,6 +17,7 @@ fi
 froz
 gen_control
 github
+GPUs
 jenga
 jq
 json
@@ -39,6 +40,7 @@ repo
 subprocess
 subgraph
 syscall
+sysfs
 systemd
 TAgent
 teardown

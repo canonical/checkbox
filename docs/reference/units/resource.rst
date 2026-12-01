@@ -23,7 +23,66 @@ Resource jobs are jobs with a plugin set to resource::
     plugin: resource
 
 Command that they run should print resource information in a predefined manner.
-This command may be considered a Resource Program
+This command may be considered a Resource Program.
+
+Expected output
+---------------
+
+A resource job output blocks of ``key: value`` elements, separated by a
+blank line.
+
+For instance, the ``graphics_card`` resource job (see `source code`_) will
+output the following on a desktop computer with two GPUs (one integrated
+and one discrete)::
+
+    bus: pci
+    category: VIDEO
+    driver: nvidia
+    drm_node: /dev/dri/card2
+    gpu_count: 2
+    index: 1
+    path: /devices/pci0000:00/0000:00:01.1/0000:01:00.0
+    pci_device_name: 0000:01:00.0
+    prime_gpu_offload: Off
+    product: GA102 [GeForce RTX 3080 Ti]
+    product_id: 8712
+    product_slug: GA102__GeForce_RTX_3080_Ti_
+    subproduct_id: 14492
+    subvendor_id: 6058
+    switch_to_cmd: prime-select nvidia
+    vendor: NVIDIA Corporation
+    vendor_id: 4318
+    vendor_slug: NVIDIA_Corporation
+
+    bus: pci
+    category: VIDEO
+    driver: amdgpu
+    drm_node: /dev/dri/card1
+    gpu_count: 2
+    index: 2
+    path: /devices/pci0000:00/0000:00:08.1/0000:74:00.0
+    pci_device_name: 0000:74:00.0
+    prime_gpu_offload: On
+    product: Granite Ridge [Radeon 610M]
+    product_id: 5056
+    product_slug: Granite_Ridge__Radeon_610M_
+    subproduct_id: 53248
+    subvendor_id: 5208
+    switch_to_cmd: false
+    vendor: Advanced Micro Devices, Inc. [AMD/ATI]
+    vendor_id: 4098
+    vendor_slug: Advanced_Micro_Devices__Inc___AMD_ATI_
+
+If the user creates a template job that uses ``graphics_card`` as a resource,
+they will be able to use the different keys (``bus``, ``driver``, ``product``,
+etc.) in the instantiated jobs.
+
+.. warning::
+
+   Because Checkbox expect the output of a resource job to always follow the
+   aforementioned format, a resource program should never crash, and never
+   print errors in its output. The expectation is that it always returns 0
+   (no error code) and it outputs nothing if there is nothing to report.
 
 Resource programs
 -----------------
@@ -261,3 +320,5 @@ requirement programs. Those are:
 * :py:class:`int`, to convert to integer numbers
 * :py:class:`float`, to convert to floating point numbers
 * :py:class:`bool`, to convert to a Boolean context
+
+.. _source code: https://github.com/canonical/checkbox/blob/ba1228d3e40f1fc3838883a1efd780e24a87c35d/providers/resource/jobs/resource.pxu#L345-L350

@@ -42,9 +42,12 @@ plugin: shell
 category_id: com.canonical.plainbox::stress
 id: stress/cpu_hotplug_stress_ng_test
 estimated_duration: "300.0"
+imports:
+  - from com.canonical.plainbox import manifest
 requires:
   - executable.name == 'stress-ng'
   - cpu_offlining.state == 'supported'
+  - manifest.allow_pathological_stress_tests == 'True'
 user: root
 environ:
   - STRESS_NG_CPU_HOTPLUG_TIME

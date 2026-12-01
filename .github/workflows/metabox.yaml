@@ -42,6 +42,9 @@ jobs:
         os: [18.04, 20.04, 22.04, 24.04]
         # Checkbox mode to test
         mode: [local, remote]
+        include:
+          - os: 26.04
+            mode: remote
     defaults:
       run:
         working-directory: metabox

@@ -28,9 +28,10 @@ LXD machines are containers that can run metabox scenarios in them.
 import json
 import os
 import time
-import yaml
-from pathlib import Path
 from contextlib import contextmanager, suppress
+from pathlib import Path
+
+import yaml
 
 try:
     from importlib.resources import files
@@ -40,9 +41,8 @@ import pylxd
 from loguru import logger
 from pylxd.exceptions import ClientConnectionFailed, LXDAPIException, NotFound
 
-from metabox.core.machine import MachineConfig
-from metabox.core.machine import machine_selector
 from metabox.core.lxd_execute import run_or_raise
+from metabox.core.machine import MachineConfig, machine_selector
 
 
 class LxdMachineProvider:
@@ -51,7 +51,7 @@ class LxdMachineProvider:
     LXD_CREATE_TIMEOUT = 900
     LXD_POLL_INTERVAL = 5
     LXD_INTERNAL_CONFIG_PATH = "/var/tmp/machine_config.json"
-    LXD_SOURCE_MOUNT_POINT = "source"
+    LXD_SOURCE_MOUNT_POINT = "/var/tmp/source"
     LXD_MOUNT_DEVICE = "sde"
 
     def __init__(

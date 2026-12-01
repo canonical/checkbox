@@ -724,6 +724,7 @@ _summary: Test to ensure audio sources can be detected.
 plugin: shell
 category_id: com.canonical.plainbox::audio
 id: audio/alsa_info_collect
+before: suspend/suspend_advanced_auto
 estimated_duration: 2.0
 command: alsa_info --no-dialog --no-upload --output "${PLAINBOX_SESSION_SHARE}"/alsa_info.log
 user: root
@@ -750,6 +751,7 @@ plugin: attachment
 mime-type: text/plain
 category_id: com.canonical.plainbox::audio
 id: audio/alsa_info_attachment
+before: suspend/suspend_advanced_auto
 depends: audio/alsa_info_collect
 estimated_duration: 1.0
 command: [ -e "${PLAINBOX_SESSION_SHARE}"/alsa_info.log ] && cat "${PLAINBOX_SESSION_SHARE}"/alsa_info.log

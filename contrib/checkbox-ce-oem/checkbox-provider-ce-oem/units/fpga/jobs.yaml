@@ -1,0 +1,200 @@
+id: ce-oem-fpga/fpga-resource
+category_id: fpga
+summary: Find the FPGA load tool and the FPGA config variables
+purpose: |
+  Find which tool loads the FPGA: the fpgad snap ("fpgad") or the dfx-mgr
+  deb ("deb"). Also tell if FPGA_BITSTREAM is set and if xmutil is installed.
+plugin: resource
+estimated_duration: 2s
+environ:
+  - FPGA_BITSTREAM
+command: fpga_test.py resource
+---
+id: ce-oem-fpga/tool-ready
+category_id: fpga
+summary: Check that the FPGA load tool is installed and running
+purpose: |
+  fpgad: "fpgad status" lists fpga0 and all fpgad plugs are connected.
+  dfx-mgr deb: dfx-mgr.service is active.
+plugin: shell
+user: root
+estimated_duration: 5s
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_fpga == 'True'
+command: fpga_test.py tool-ready
+---
+id: ce-oem-fpga/fpga-manager
+category_id: fpga
+summary: Check that the kernel FPGA manager fpga0 exists
+purpose: |
+  /sys/class/fpga_manager/fpga0 exists and its state is not an error.
+plugin: shell
+user: root
+estimated_duration: 1s
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_fpga == 'True'
+command: fpga_test.py fpga-manager
+---
+id: ce-oem-fpga/default-loaded
+category_id: fpga
+summary: Check that the FPGA has a design loaded at boot
+purpose: |
+  dfx-mgr deb: a package is in slot 0, its overlay is applied with a path
+  and the fpga0 state is "operating".
+  fpgad: the fpga0 state is "operating".
+plugin: shell
+user: root
+estimated_duration: 5s
+imports:
+  - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-fpga/fpga-resource as fpga
+requires:
+  - manifest.has_fpga == 'True'
+  - fpga.backend != 'none'
+command: fpga_test.py default-loaded
+---
+id: ce-oem-fpga/unload-load
+category_id: fpga
+summary: Unload and load the FPGA package with dfx-mgr-client
+purpose: |
+  Unload the package in slot 0 (or FPGA_PACKAGE) with "dfx-mgr-client
+  -unloadByName", then load it again with "-loadByName". Each step checks the
+  package slot, the overlay and the fpga0 state, and the new kernel log lines
+  for an Oops or a firmware error.
+plugin: shell
+user: root
+estimated_duration: 30s
+environ:
+  - FPGA_PACKAGE
+imports:
+  - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-fpga/fpga-resource as fpga
+requires:
+  - manifest.has_fpga == 'True'
+  - fpga.backend == 'deb'
+command: fpga_test.py unload-load
+---
+id: ce-oem-fpga/xmutil-unload-load
+category_id: fpga
+summary: Unload and load the FPGA package with xmutil
+purpose: |
+  Run "xmutil unloadapp" and "xmutil loadapp <package>" and check that the
+  package slot, the overlay and the fpga0 state really change.
+  The test loads the package again with dfx-mgr-client at the end.
+plugin: shell
+user: root
+estimated_duration: 30s
+environ:
+  - FPGA_PACKAGE
+imports:
+  - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-fpga/fpga-resource as fpga
+requires:
+  - manifest.has_fpga == 'True'
+  - fpga.backend == 'deb'
+  - fpga.xmutil == 'True'
+command: fpga_test.py xmutil-cycle
+---
+id: ce-oem-fpga/fpgad-load-bitstream
+category_id: fpga
+summary: Load the FPGA_BITSTREAM file with fpgad
+purpose: |
+  Remove the loaded bitstream ("fpgad remove bitstream"), set the fpga0 flags
+  to 0 ("fpgad set flags 0"), then load FPGA_BITSTREAM ("fpgad load
+  bitstream"). Check that the fpga0 state is "operating", the
+  flags are 0, the kernel log shows the write and has no Oops or firmware
+  error.
+  The job does not run when FPGA_BITSTREAM is not set.
+plugin: shell
+user: root
+estimated_duration: 30s
+environ:
+  - FPGA_BITSTREAM
+imports:
+  - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-fpga/fpga-resource as fpga
+requires:
+  - manifest.has_fpga == 'True'
+  - fpga.backend == 'fpgad' and fpga.bitstream_set == 'True'
+command: fpga_test.py load-bitstream
+---
+id: ce-oem-fpga/normal-user-denied
+category_id: fpga
+summary: Check that a normal user cannot change the FPGA
+purpose: |
+  As a normal user, send a request that does not change the FPGA:
+  "dfx-mgr-client -listPackage" (dfx-mgr deb), or write the current fpga0
+  flags value again with "fpgad set flags" (fpgad).
+  The test passes only when the tool refuses the request.
+plugin: shell
+estimated_duration: 5s
+imports:
+  - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-fpga/fpga-resource as fpga
+requires:
+  - manifest.has_fpga == 'True'
+  - fpga.backend != 'none'
+command: fpga_test.py normal-user-denied
+---
+id: ce-oem-fpga/bad-input
+category_id: fpga
+summary: Check that the FPGA tool rejects bad input cleanly
+purpose: |
+  dfx-mgr deb: an unknown command and an unknown package fail, the service
+  stays active and the package in slot 0 does not change.
+  fpgad: loading a missing bitstream file fails, then the test loads
+  FPGA_BITSTREAM again.
+  In both cases the fpga0 state must not stay in an error state.
+plugin: shell
+user: root
+estimated_duration: 30s
+environ:
+  - FPGA_BITSTREAM
+imports:
+  - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-fpga/fpga-resource as fpga
+requires:
+  - manifest.has_fpga == 'True'
+  - fpga.backend == 'deb' or (fpga.backend == 'fpgad' and fpga.bitstream_set == 'True')
+command: fpga_test.py bad-input
+---
+id: ce-oem-fpga/reboot
+category_id: fpga
+summary: Reboot the device to check the FPGA design loaded at boot
+purpose: |
+  Reboot the device. The next job checks that the FPGA has a design loaded
+  again after the boot.
+plugin: shell
+user: root
+estimated_duration: 180s
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_fpga == 'True'
+flags:
+  - preserve-locale
+  - noreturn
+  - autorestart
+command: systemctl reboot -i
+---
+id: ce-oem-fpga/default-loaded-after-reboot
+category_id: fpga
+summary: Check that the FPGA has a design loaded after a reboot
+purpose: |
+  Same checks as ce-oem-fpga/default-loaded, after a reboot.
+plugin: shell
+user: root
+estimated_duration: 5s
+depends:
+  - ce-oem-fpga/reboot
+imports:
+  - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-fpga/fpga-resource as fpga
+requires:
+  - manifest.has_fpga == 'True'
+  - fpga.backend != 'none'
+command: fpga_test.py default-loaded

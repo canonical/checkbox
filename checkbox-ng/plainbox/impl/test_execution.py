@@ -191,6 +191,58 @@ class UnifiedRunnerTests(TestCase):
         # don't log in root commands
         self.assertNotIn("-pam", result)
 
+    @mock.patch("os.chmod")
+    @mock.patch("tempfile.NamedTemporaryFile")
+    @mock.patch("shutil.which")
+    @mock.patch("plainbox.impl.execution.get_execution_environment")
+    @mock.patch("plainbox.impl.execution.on_ubuntucore")
+    @mock.patch("getpass.getuser")
+    @mock.patch("os.path.expanduser")
+    def test_get_execution_command_systemd_unit_target_user_env(
+        self,
+        mock_expanduser,
+        mock_getuser,
+        mock_on_ubuntucore,
+        mock_get_env,
+        mock_shutil_which,
+        mock_temp_file,
+        mock_chmod,
+    ):
+        job = mock.Mock(shell="bash", command="test_command")
+        mock_on_ubuntucore.return_value = False
+        mock_shutil_which.return_value = "/usr/bin/plz-run"
+        mock_getuser.return_value = "root"
+        mock_expanduser.return_value = "/home/ubuntu"
+        mock_file = mock.MagicMock()
+        mock_file.name = "/var/tmp/job_command_test.sh"
+        mock_temp_file().__enter__.return_value = mock_file
+
+        def job_script(target_user):
+            # environment of Checkbox running as root in a snap
+            mock_get_env.return_value = {
+                "HOME": "/root/snap/checkbox/1",
+                "USER": "root",
+            }
+            with get_execution_command_systemd_unit(
+                job, {}, "test_session", "/tmp/nest", target_user, None
+            ):
+                pass
+            return mock_file.write.call_args[0][0]
+
+        # a job of another user gets the HOME, USER and LOGNAME of that user
+        script = job_script("ubuntu")
+        mock_expanduser.assert_called_once_with("~ubuntu")
+        self.assertIn("HOME=/home/ubuntu", script)
+        self.assertIn("USER=ubuntu", script)
+        self.assertIn("LOGNAME=ubuntu", script)
+        self.assertNotIn("/root/snap", script)
+
+        # a job of the user running Checkbox keeps the environment as is
+        script = job_script("root")
+        self.assertIn("HOME=/root/snap/checkbox/1", script)
+        self.assertIn("USER=root", script)
+        self.assertNotIn("LOGNAME", script)
+
     @mock.patch(
         "plainbox.impl.execution.get_differential_execution_environment"
     )

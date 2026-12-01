@@ -2,39 +2,21 @@
 
 Canary pipeline
 ^^^^^^^^^^^^^^^
-This is an example on how the whole pipeline can be implemented in Jenkins.
+The canary pipeline is implemented by the
+`checkbox-edge-canary.yml <https://github.com/canonical/checkbox/blob/main/.github/workflows/checkbox-edge-canary.yml>`_
+GitHub workflow. It runs these jobs:
 
-.. code-block:: groovy
-    
-    pipeline {
-        agent any
-
-        stages {
-            stage('Run validation sub jobs') {
-                steps {
-                    script {
-                        parallel (
-                            "Checkbox series-22 for amd64": {
-                                echo 'Running canary on core22 amd64'
-                                build job: 'checkbox-edge-validation-core22-amd64', wait: true, propagate: true
-                            },
-                            "Checkbox series-22 for arm64": {
-                                echo 'Running canary on core22 arm64'
-                                build job: 'checkbox-edge-validation-core22-arm64', wait: true, propagate: true
-                            }
-
-                        )
-                    }
-                }
-            }
-        }
-        post {
-            always {
-                script {
-                    def resultParam = currentBuild.resultIsBetterOrEqualTo('SUCCESS') ? 'edge-validation-succeeded' : 'edge-validation-failed'
-                    // Trigger the job shifting the beta reference
-                    build job: 'checkbox-edge-validation-move-beta', parameters: [string(name: 'RESULT', value: resultParam)]
-                }
-            }
-        }
-    }
+1. **Wait for packages**: finds the current edge version and waits until all
+   its snaps and Debian packages are published. The run is skipped if
+   ``beta`` already has this version.
+2. **Test on devices**: runs the :doc:`validation_job_example` on every
+   device at the same time, with two devices per target. A failing device
+   does not fail the run.
+3. **Decide on retries**: a target needs a retry only if both of its devices
+   failed. If any target needs a retry, the workflow waits 30 minutes.
+4. **Retry failed targets**: runs the test again on both devices of each
+   target that needs a retry.
+5. **Check the result**: the canary passes if every target has at least one
+   passing device, in the first run or the retry.
+6. **Promote to beta**: if the canary passed, moves ``beta`` to the tested
+   revision and starts the beta release workflow.

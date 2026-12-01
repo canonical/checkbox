@@ -145,6 +145,41 @@ class TestCodecFactory(unittest.TestCase):
         self.assertIsInstance(project, codec_genio.GenioProject)
 
 
+class TestGenioRotateAndFlip(unittest.TestCase):
+    def _pipeline(self, platform, action):
+        from gst_utils import GStreamerTransformActions
+
+        args = argparse.Namespace(
+            platform=platform,
+            encoder_plugin="v4l2h264enc",
+            width=640,
+            height=480,
+            framerate=30,
+            action=GStreamerTransformActions(action),
+        )
+        return codec_genio.create_transform_rotate_and_flip_project(
+            args
+        ).build_pipeline()
+
+    def test_genio_350_rotate_90_270_force_nv12_bt601(self):
+        for action in ("rotate_90", "rotate_270"):
+            self.assertIn(
+                "! video/x-raw,format=NV12,colorimetry=bt601,width=480,"
+                "height=640,pixel-aspect-ratio='(fraction)1/1'"
+                " ! v4l2h264enc",
+                self._pipeline("genio-350", action),
+            )
+
+    def test_other_cases_keep_generic_caps(self):
+        self.assertIn(
+            "! video/x-raw,width=480,height=640,",
+            self._pipeline("genio-1200", "rotate_90"),
+        )
+        self.assertNotIn(
+            "colorimetry", self._pipeline("genio-350", "rotate_180")
+        )
+
+
 class TestBaseCodecProject(unittest.TestCase):
     """Every platform project inherits the basic class (which itself
     implements the PipelineInterface ABC) and overrides only what

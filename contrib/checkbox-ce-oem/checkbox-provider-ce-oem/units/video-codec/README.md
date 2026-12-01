@@ -209,8 +209,12 @@ Rotates (90/180/270) or flips (vertical/horizontal) a stream while
 encoding and validates the produced artifact. The generic `v4l2convert`
 pipeline is the default; platforms with their own transform pipeline
 expose `create_transform_rotate_and_flip_project(args)` in their
-`codec_<family>.py`. Currently only genio declares the scenario (using
-the default).
+`codec_<family>.py`. Currently only genio declares the scenario: it uses
+the default pipeline, except that genio-350 adds
+`format=NV12,colorimetry=bt601` to the rotate 90/270 caps (its MDP
+rejects bt709 at SD) and runs rotate 90/270 on the 640x480 sample,
+because the encoder is limited to 1920x1088 and cannot take a rotated
+1080p (1080x1920) frame.
 
 **Conf section:**
 ```json

@@ -31,9 +31,8 @@ Expected output
 A resource job outputs blocks of ``key: value`` elements, separated by a
 blank line.
 
-For instance, the ``graphics_card`` resource job (see `source code`_) will
-output the following on a desktop computer with two GPUs (one integrated
-and one discrete)::
+For instance, the ``graphics_card`` resource job will output the following
+on a desktop computer with two GPUs (one integrated and one discrete)::
 
     bus: pci
     category: VIDEO
@@ -320,5 +319,3 @@ requirement programs. Those are:
 * :py:class:`int`, to convert to integer numbers
 * :py:class:`float`, to convert to floating point numbers
 * :py:class:`bool`, to convert to a Boolean context
-
-.. _source code: https://github.com/canonical/checkbox/blob/ba1228d3e40f1fc3838883a1efd780e24a87c35d/providers/resource/jobs/resource.pxu#L345-L350

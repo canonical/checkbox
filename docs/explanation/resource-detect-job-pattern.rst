@@ -67,7 +67,6 @@ TPM2 chips are detected. The job definition looks like this::
 
     id: tpm2/detect
     plugin: shell
-    _summary: Check at least one TPM2 device is identified
     flags: simple
     command: tpm2_check.py
 
@@ -96,7 +95,6 @@ and add it as a requirement on the ``tpm2/detect`` job:
     imports: from com.canonical.plainbox import manifest
     requires:
      manifest.has_tpm2_chip == 'True'
-    _summary: Check at least one TPM2 device is identified
     flags: simple
     command: tpm2_check.py
 

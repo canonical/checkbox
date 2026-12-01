@@ -57,6 +57,17 @@ include:
     firmware/fwupdmgr_get_devices
     firmware/fwupdmgr_get_bios_setting
 
+id: after-suspend-firmware-fwupdmgr-automated
+unit: test plan
+_name: Auto fwupdmgr tests
+_description: Automated firmware update manager tests
+bootstrap_include:
+    executable
+    environment
+include:
+    after-suspend-firmware/fwupdmgr_get_devices
+    after-suspend-firmware/fwupdmgr_get_bios_setting
+
 id: firmware-fwupdmgr-manual
 unit: test plan
 _name: Manual fwupdmgr tests
@@ -80,3 +91,4 @@ _description: Automated tests for firmware-fwupdmgr
 include:
 nested_part:
     firmware-fwupdmgr-automated
+    after-suspend-firmware-fwupdmgr-automated

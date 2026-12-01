@@ -114,6 +114,7 @@ command:
   [ -f "$PLAINBOX_SESSION_SHARE/acpidump.log" ] && gzip -c "$PLAINBOX_SESSION_SHARE/acpidump.log"
 
 id: firmware/fwupdmgr_get_devices
+flags: also-after-suspend
 plugin: attachment
 mime-type: application/json
 category_id: com.canonical.plainbox::firmware
@@ -125,6 +126,7 @@ command:
     get_firmware_info_fwupd.py
 
 id: firmware/fwupdmgr_get_bios_setting
+flags: also-after-suspend
 plugin: attachment
 user: root
 category_id: com.canonical.plainbox::firmware

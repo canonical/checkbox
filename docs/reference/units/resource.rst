@@ -28,7 +28,7 @@ This command may be considered a Resource Program.
 Expected output
 ---------------
 
-A resource job output blocks of ``key: value`` elements, separated by a
+A resource job outputs blocks of ``key: value`` elements, separated by a
 blank line.
 
 For instance, the ``graphics_card`` resource job (see `source code`_) will
@@ -79,7 +79,7 @@ etc.) in the instantiated jobs.
 
 .. warning::
 
-   Because Checkbox expect the output of a resource job to always follow the
+   Because Checkbox expects the output of a resource job to always follow the
    aforementioned format, a resource program should never crash, and never
    print errors in its output. The expectation is that it always returns 0
    (no error code) and it outputs nothing if there is nothing to report.

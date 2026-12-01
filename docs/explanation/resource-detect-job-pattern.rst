@@ -33,7 +33,7 @@ It works on your machine, since the resource job identifies one TPM2 chip.
 Now, you run the same test suite on another machine which is also supposed
 to have support for TPM2. You don't see any error in the test results, so
 you assume everything is fine. However, after closer inspection, you realize
-that no ``tpm2_encryption_.*`` test were actually generated nor run! This
+that no ``tpm2_encryption_.*`` tests were actually generated nor run! This
 can mean a lot of things (the TPM2 driver in the kernel has an error, there
 is a hardware failure of the TPM2 chip on this device, etc.), but for sure
 it means test coverage is impacted.
@@ -76,7 +76,7 @@ on it as a safety measure.
 
 Now you will see the issue on the hardware you are testing. The detect job
 is failing, which allows you to catch the issue and start an investigation
-as of why this problem happens.
+into why this problem happens.
 
 One last manifest
 -----------------

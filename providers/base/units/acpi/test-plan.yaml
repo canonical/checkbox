@@ -1,0 +1,13 @@
+id: acpi-automated
+unit: test plan
+name: ACPI OEM _OSI string tests
+include:
+  - acpi/oem_osi
+---
+id: acpi-base-26-04-automated
+unit: test plan
+name: ACPI for 26.04 (Automated)
+description: Automated tests for ACPI
+include: []
+nested_part:
+  - acpi-automated

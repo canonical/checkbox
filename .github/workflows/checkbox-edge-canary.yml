@@ -78,31 +78,35 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Clone certification lab CI tools
+        run: git clone --depth 1 https://github.com/canonical/certification-lab-ci-tools
       - name: Get the edge version
         id: version
         env:
           # Only skip a version already in beta when promoting, a manual
           # run without promotion always tests edge
           PROMOTE: ${{ inputs.promote }}
-        run: |
-          git clone --depth 1 https://github.com/canonical/hwcert-jenkins-tools
-          VERSION=$(python3 hwcert-jenkins-tools/version-published/get_snap_store_version.py checkbox edge)
-          git checkout -q origin/beta
-          BETA_VERSION=$(python3 tools/release/get_version.py --dev --output-format=snap 2>/dev/null)
-          echo "Edge: $VERSION, beta: $BETA_VERSION"
-          if [ "$VERSION" != "$BETA_VERSION" ] || [ "$PROMOTE" != "true" ]; then
-            RUN=true
-          else
-            RUN=false
-            echo "::notice::$VERSION is already in beta, nothing to test"
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "run=$RUN" >> "$GITHUB_OUTPUT"
+        uses: Wandalen/wretry.action@df981d2bb22b26b5b23754bb516d0de8c1bfbbec
+        with:
+          attempt_limit: 5
+          attempt_delay: 30000 # 30s
+          command: |
+            VERSION=$(python3 certification-lab-ci-tools/version-published/get_snap_store_version.py checkbox edge)
+            BETA_VERSION=$(python3 certification-lab-ci-tools/version-published/get_snap_store_version.py checkbox beta)
+            echo "Edge: $VERSION, beta: $BETA_VERSION"
+            if [ "$VERSION" != "$BETA_VERSION" ] || [ "$PROMOTE" != "true" ]; then
+              RUN=true
+            else
+              RUN=false
+              echo "::notice::$VERSION is already in beta, nothing to test"
+            fi
+            echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+            echo "run=$RUN" >> "$GITHUB_OUTPUT"
       - name: Wait for all snaps and debs to be published
         if: steps.version.outputs.run == 'true'
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        working-directory: hwcert-jenkins-tools/version-published
+        working-directory: certification-lab-ci-tools/version-published
         run: |
           PYTHONUNBUFFERED=1 python3 checkbox_version_published.py \
             "$VERSION" checkbox-canary.yaml --timeout 18000
@@ -302,8 +306,8 @@ jobs:
         env:
           VERSION: ${{ needs.prepare.outputs.version }}
         run: |
-          git clone --depth 1 https://github.com/canonical/hwcert-jenkins-tools
-          python3 hwcert-jenkins-tools/version-published/checkout_to_version.py . "$VERSION"
+          git clone --depth 1 https://github.com/canonical/certification-lab-ci-tools
+          python3 certification-lab-ci-tools/version-published/checkout_to_version.py . "$VERSION"
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       # A branch moved with GITHUB_TOKEN does not trigger workflows, so the
       # beta release workflow is started explicitly

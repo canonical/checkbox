@@ -10,6 +10,7 @@ imports:
 requires:
   - manifest.has_dc_mode == 'True'
   - manifest.has_suspend_support == 'True'
+  - package.name == 'gnome-control-center'
 group: group_suspend_on_battery_power
 estimated_duration: '5.0'
 command: |
@@ -30,6 +31,7 @@ depends:
 group: group_suspend_on_battery_power
 estimated_duration: '360.0'
 command: |
+  echo "Avoid using the keyboard and mouse while the test is running."
   echo "Make sure system running on battery power, then press Enter"
   read -r
   idle_suspend.py --mode battery --suspend-time 5 --extra-percent 20
@@ -58,6 +60,7 @@ imports:
   - from com.canonical.plainbox import manifest
 requires:
   - manifest.has_suspend_support == 'True'
+  - package.name == 'gnome-control-center'
 group: group_suspend_on_ac_power
 estimated_duration: '5.0'
 command: |
@@ -78,6 +81,7 @@ depends:
 group: group_suspend_on_ac_power
 estimated_duration: '360.0'
 command: |
+  echo "Avoid using the keyboard and mouse while the test is running."
   rtcwake -m no -s 360
   idle_suspend.py --mode ac --suspend-time 5 --extra-percent 20
 ---

@@ -21,6 +21,9 @@ from metabox.core.scenario import Scenario
 from metabox.core.utils import tag
 
 TEST_PLAN = "2021.com.canonical.certification::hidden_manifest_testplan"
+SETUP_TEST_PLAN = (
+    "2021.com.canonical.certification::manifest_menu_setup_job_tp"
+)
 
 
 @tag("manual", "interact", "manifest", "goback")
@@ -122,4 +125,38 @@ class GoBackFromTestSelectionToTestPlan(Scenario):
         Send(keys.KEY_ENTER),
         Send("i"),
         Expect(f"(X) {TEST_PLAN}"),
+    ]
+
+
+@tag("manual", "interact", "manifest", "setup", "goback")
+class GoBackAfterSetupManifestToTestPlan(Scenario):
+    """
+    Answer the manifest shown for a setup job, then go back from the test
+    selection to the test plan selection and make sure the session is
+    discarded and the same test plan is selected.
+    """
+
+    launcher = textwrap.dedent("""
+        [launcher]
+        launcher_version = 1
+        stock_reports = text
+        [test plan]
+        unit = 2021.com.canonical.certification::manifest_menu_setup_job_tp
+        forced = no
+        """)
+    steps = [
+        Expect("Select test plan"),
+        Send(keys.KEY_ENTER),
+        Expect("System Manifest"),
+        # answer the setup job manifest questions, then start testing
+        Send("yn"),
+        Send("t"),
+        Expect("Choose tests to run on your system"),
+        Send("b"),
+        Expect("Select test plan"),
+        # filter the list so that the selected test plan is on screen
+        Send("/"),
+        Send("manifest_menu_setup_job"),
+        Send(keys.KEY_ENTER),
+        Expect("(X) Test manifest menu shown for setup job"),
     ]

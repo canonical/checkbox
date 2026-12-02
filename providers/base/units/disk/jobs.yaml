@@ -228,7 +228,7 @@ requires:
   - manifest.has_apste_support == 'True'
 estimated_duration: "1.0"
 user: root
-command:
+command: >-
   nvme get-feature -f 0x0c -H /dev/{name} | grep '(APSTE).*Enabled' && test -e
   /sys/class/nvme/{name}/power/pm_qos_latency_tolerance_us
 summary: Check support for Autonomous Power State Transition on {name}

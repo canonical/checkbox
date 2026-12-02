@@ -1,0 +1,80 @@
+id: thunderbolt-cert-full
+unit: test plan
+name: Thunderbolt tests
+description: Thunderbolt tests
+include: []
+nested_part:
+  - com.canonical.certification::thunderbolt-cert-manual
+  - com.canonical.certification::thunderbolt-cert-automated
+---
+id: after-suspend-thunderbolt-cert-full
+unit: test plan
+name: Thunderbolt tests (after suspend)
+description: Thunderbolt tests after suspend
+include: []
+nested_part:
+  - com.canonical.certification::after-suspend-thunderbolt-cert-manual
+---
+id: thunderbolt-cert-manual
+unit: test plan
+name: Thunderbolt tests (Manual)
+description: Thunderbolt tests (Manual)
+include:
+  - thunderbolt3/storage-manual:
+      certification-status: blocker
+---
+id: thunderbolt-cert-automated
+unit: test plan
+name: Thunderbolt tests (Automated)
+description: Thunderbolt tests (Automated)
+include: []
+---
+id: after-suspend-thunderbolt-cert-automated
+unit: test plan
+name: Thunderbolt tests after suspend (Automated)
+description: Thunderbolt tests after suspend (Automated)
+include: []
+---
+id: thunderbolt-cert-blockers
+unit: test plan
+name: Thunderbolt tests (certification blockers only)
+description: Thunderbolt tests (certification blockers only)
+include:
+  - thunderbolt3/storage-manual:
+      certification-status: blocker
+---
+id: after-suspend-thunderbolt-cert-manual
+unit: test plan
+name: Thunderbolt tests (after suspend Manual)
+description: Thunderbolt tests (after suspend Manual)
+include:
+  - after-suspend-thunderbolt3/storage-manual:
+      certification-status: blocker
+---
+id: after-suspend-thunderbolt-cert-blockers
+unit: test plan
+name: Thunderbolt tests (after suspend - certification blockers only)
+description: Thunderbolt tests (after suspend - certification blockers only)
+include:
+  - after-suspend-thunderbolt3/storage-manual:
+      certification-status: blocker
+---
+id: thunderbolt-base-26-04-manual
+unit: test plan
+name: Thunderbolt for 26.04 (Manual)
+description: Manual tests for thunderbolt
+include: []
+nested_part:
+  - submission-cert-full
+  - thunderbolt-cert-manual
+  - after-suspend-thunderbolt-cert-manual
+  - info-attachment-cert-full
+---
+id: thunderbolt-base-26-04-automated
+unit: test plan
+name: Thunderbolt for 26.04 (Automated)
+description: Automated tests for thunderbolt
+include: []
+nested_part:
+  - thunderbolt-cert-automated
+  - after-suspend-thunderbolt-cert-automated

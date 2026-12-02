@@ -1010,6 +1010,12 @@ def get_execution_command_systemd_unit(
     wrapper_cmd += extra_wrapper_cmd
     cmd += extra_cmd
     env = get_execution_environment(job, environ, session_id, nest_dir)
+    if target_user != getpass.getuser():
+        # env is the environment of the user running Checkbox (in a snap, its
+        # HOME is that user's snap directory). Like sudo in the subshell
+        # runner, give the job the HOME, USER and LOGNAME of its own user
+        env["HOME"] = os.path.expanduser("~" + target_user)
+        env["USER"] = env["LOGNAME"] = target_user
     if extra_env:
         env.update(extra_env())
     # SYSTEMD_IGNORE_CHROOT intentionally at the end because without this

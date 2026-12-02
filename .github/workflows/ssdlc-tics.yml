@@ -32,32 +32,45 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-pip pylint flake8 libbluetooth3 libbluetooth-dev libasound2-dev python3-zbar python3-pil
+          sudo apt-get install -y python3-venv python3-dev gcc libgl1 libpcsclite-dev swig libbluetooth3 libbluetooth-dev libasound2-dev python3-zbar python3-pil
 
+      # The system Python is externally managed (PEP 668), so install into a
+      # venv. Pins follow the py314 tox environments. The venv lives outside
+      # the workspace so TICS does not analyse it.
       - name: Install Checkbox
+        env:
+          VENV: ${{ runner.temp }}/tics-venv
         run: |
-          sudo python -m pip install -e $PWD/checkbox-ng
-          sudo python -m pip install -e $PWD/checkbox-support
-          sudo python -m pip install \
-          pyparsing==2.4.7 \
-          requests==2.25.1 \
-          XlsxWriter==3.0.2 \
-          Jinja2==3.0.3 \
-          psutil==5.9.5 \
+          python3 -m venv --system-site-packages "$VENV"
+          echo "$VENV/bin" >> "$GITHUB_PATH"
+          "$VENV/bin/pip" install -e ./checkbox-ng -e ./checkbox-support
+          "$VENV/bin/pip" install \
+          pylint \
+          flake8==7.3.0 \
+          pytest==9.0.2 \
+          coverage==7.13.5 \
+          pytest-cov==5.0.0 \
+          pyparsing==3.3.2 \
+          requests==2.32.5 \
+          urwid==3.0.4 \
+          Jinja2==3.1.6 \
+          MarkupSafe==3.0.3 \
+          XlsxWriter==3.1.9 \
+          tqdm==4.67.3 \
+          psutil==7.1.0 \
+          PyYAML==6.0.3 \
+          ruamel.yaml==0.18.10 \
+          opencv_python==4.10.0.84 \
+          numpy==2.3.5 \
+          distro==1.9.0 \
           libsvm==3.23.0.4 \
-          urwid==2.1.2 \
-          systemd-python==235 \
-          distro==1.7.0 \
-          coverage==7.3.0 \
-          flake8 \
-          MarkupSafe==2.0.1 \
-          pytest \
-          opencv_python==4.8.1.78 \
-          natsort==8.0.2 \
-          tqdm==4.57.0 \
-          PyYAML==6.0.1 \
-          numpy==1.26.4 \
-          pytest-cov==4.1.0
+          natsort==8.4.0 \
+          evdev==1.9.3 \
+          pyscard==2.3.1
+
+      # TICS runs its analysers with the PATH it inherits from the job env.
+      - name: Export PATH for TICS
+        run: echo "PATH=$PATH" >> "$GITHUB_ENV"
 
       - name: Run coverage tests
         run: |

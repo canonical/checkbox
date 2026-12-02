@@ -184,7 +184,7 @@ def s3_or_s5_system(type):
     """
     commands = {
         "s3": ["systemctl", "suspend"],
-        "s5": ["systemctl", "poweroff"],
+        "s5": ["systemctl", "poweroff", "-i"],
     }
 
     if type not in commands:

@@ -8,10 +8,12 @@ unit: packaging meta-data
 os-id: debian
 Depends: uuid-runtime
 ---
+# This is for disk/storage_device_*
 unit: packaging meta-data
 os-id: debian
 Depends: python3-psutil
 ---
+# This is for disk/check-software-raid
 unit: packaging meta-data
 os-id: debian
 Depends: mdadm

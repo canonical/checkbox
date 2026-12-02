@@ -3,13 +3,27 @@ on:
   schedule:
     - cron: '00 19 * * *'
   workflow_dispatch:
+  # Validates changes to this workflow.
+  pull_request:
+    branches: [ main ]
+    paths:
+      - .github/workflows/ssdlc-tics.yml
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   TICS:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted-linux-amd64-resolute-large-tiobe
     environment: TICS
+    permissions:
+      contents: read
+      actions: read  # TiCS action looks up the job name for its summary
+      checks: write  # TiCS annotations
+      pull-requests: write  # TiCS reads PR files and posts its summary
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

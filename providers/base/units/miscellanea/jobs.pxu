@@ -346,6 +346,7 @@ _summary: Verify remote IPMI connection functionality via the dedicated manageme
 
 plugin:shell
 id: miscellanea/oops
+before: suspend/suspend_advanced_auto
 category_id: com.canonical.plainbox::miscellanea
 estimated_duration: 10.0
 requires: executable.name == 'fwts'
@@ -377,6 +378,7 @@ mime-type: application/x-xz
 category_id: com.canonical.plainbox::miscellanea
 estimated_duration: 0.5
 id: miscellanea/oops_results.log
+before: suspend/suspend_advanced_auto
 command:
  [ -e "${PLAINBOX_SESSION_SHARE}"/fwts_oops_results.log ] && xz -c "${PLAINBOX_SESSION_SHARE}"/fwts_oops_results.log
 _purpose: Attaches the FWTS oops results log to the submission

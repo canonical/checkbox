@@ -76,8 +76,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: "output-${{ matrix.test_name }}-\
-          ${{ inputs.arch }}-${{ inputs.version }}"
+          name: "output-${{ matrix.test_name }}-${{ inputs.arch }}-${{ inputs.version }}"
           path: /usr/local/checkbox-gfx/*
 
   # The logic to combine these jobs got complicated

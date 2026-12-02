@@ -4,19 +4,23 @@
 Remote testing
 ==============
 
-So far, you have used Checkbox in local mode. It is, however, possible to use
-Checkbox to test a device from another device. It is the preferred method
-of using Checkbox, especially if you plan on running tests that suspend,
-reboot or turn off the device you're testing. In Checkbox language, the
-device being tested is called an :term:`agent<Checkbox Agent>` and the device
-controlling the execution of the tests is called the :term:`controller<Checkbox
-Controller>`. This is the remote mode. In this section, you will use the
-remote mode to execute a test plan.
+So far, you have run the Checkbox :term:`controller<Checkbox Controller>` and
+:term:`agent<Checkbox Agent>` on the same device. The default
+``checkbox.checkbox-cli`` command connects to the local agent at
+``127.0.0.1:18871``. The agent executes the tests, while the controller lets
+you select tests and view their results.
+
+To control an agent on another device, use ``checkbox.checkbox-cli control
+HOST``, replacing ``HOST`` with that device's address. A separate controller
+device is recommended for tests that suspend, reboot or turn off the device
+under test. In this section, you will first make the existing local connection
+explicit, then learn how to connect to another device.
 
 Agent and controller
 ====================
 
-Run the following command:
+The agent service should already be running from the previous exercises.
+Check its state with:
 
 .. code-block:: none
 
@@ -29,6 +33,7 @@ You should see something like this:
     Service         Startup   Current   Notes
     checkbox.agent  disabled  inactive  -
 
+
 When you install Checkbox on a device, a Systemd service is started to turn
 the device into a Checkbox agent. We have instructed you to disable this
 service in :ref:`installing_checkbox` but in case you didn't do so, run the
@@ -36,7 +41,7 @@ following:
 
 .. code-block:: none
 
-   snap stop --disable checkbox
+    sudo snap stop --disable checkbox
 
 .. warning::
    Remember that while the agent is running, the device is fully controllable
@@ -68,7 +73,8 @@ On the controller terminal, you should get the list of test plans available. Go
 ahead and select the "Checkbox Base Tutorial" test plan, keep all the tests
 selected and start the test session by pressing ``T``. All the test cases
 are being executed, then Checkbox generates the usual text summary as well
-as the submission files. Notice how the output is slightly different:
+as the submission files. As in the previous exercises, Checkbox displays the
+progress of report transfers:
 
 .. code-block:: none
 
@@ -85,9 +91,8 @@ size of each file as well as some estimated duration for the transfer. Since
 in our case both the agent and the controller are on the same device, the
 transfer is immediate.
 
-Similar to the local mode, Checkbox also asks by default if you want to
-upload the results to the Certification website. Just type ``n`` and press
-``Enter`` to end the session.
+Checkbox also asks by default if you want to upload the results to the
+Certification website. Just type ``n`` and press ``Enter`` to end the session.
 
 On the agent terminal, you can see a message like:
 
@@ -103,7 +108,7 @@ restart the Checkbox agent service with:
 
 .. code-block:: none
 
-    sudo systemctl start snap.checkbox.agent.service
+    sudo snap start checkbox
 
 If you have another device running Ubuntu, you can try to install Checkbox on
 it, then connect to it using your own computer with the ``checkbox.checkbox-cli
@@ -113,22 +118,23 @@ other device.
 Launchers in remote mode
 ========================
 
-In remote mode, you can use launchers the same way you did in
-local mode. If you still have the launcher file you created in the
+The ``control`` command accepts a launcher file just like the default local
+launcher. If you still have the launcher file you created in the
 :ref:`base_tutorial_launcher` section, run the following command:
 
 .. code-block:: none
 
     checkbox.checkbox-cli control 127.0.0.1 mylauncher
 
-This will start a remote test session with the configuration defined in
-your launcher.
+This will start a test session on the local agent with the configuration
+defined in your launcher. Replace ``127.0.0.1`` with another device's address
+to use the same launcher with its agent.
 
 The interrupt screen
 ====================
 
-When run in remote mode, Checkbox comes with some additional features. One
-of them is the interrupt screen. Run Checkbox remote:
+The interrupt screen is available both with the default local launcher and
+with ``control HOST``. Connect to the local agent again:
 
 .. code-block:: none
 
@@ -181,13 +187,13 @@ Restart the agent by typing:
 
 .. code-block:: none
 
-    sudo systemctl start snap.checkbox.agent.service
+    sudo snap start checkbox
 
 Wrapping up
 ===========
 
-In this section, you played with the remote mode of Checkbox which allows to
-control an agent through the network. You stopped and started the Systemd
-service that turns any device into a Checkbox agent, and you connected to
-the Checkbox agent using a Checkbox controller in order to select the test
-plan and the test cases to run, either by hand or using a launcher.
+In this section, you used an explicit controller connection to the local agent
+and learned how to connect to an agent on another device. You stopped and
+started the agent service and ran an agent in a terminal to observe its logs.
+You also selected a test plan and test cases, both by hand and using a
+launcher, and explored the interrupt screen.

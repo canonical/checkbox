@@ -214,6 +214,11 @@ class ContainerBaseMachine:
 
     def start(self, cmd=None, env={}, interactive=False, timeout=0):
         assert self.config.role == "local"
+        env = {
+            **env,
+            "DISABLE_LEGACY_CHECKBOX_BROWNOUT": "1",
+            "ENABLE_LEGACY_CHECKBOX_LOCAL": "1",
+        }
         if interactive:
             # Return a PTS object to interact with
             return self.interactive_execute(

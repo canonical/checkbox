@@ -16,10 +16,61 @@
 # You should have received a copy of the GNU General Public License
 # along with Checkbox.  If not, see <http://www.gnu.org/licenses/>.
 
+import datetime
 import unittest
-from checkbox_ng.utils import newline_join, set_all_loggers_level
+from unittest.mock import MagicMock, patch
+
+from checkbox_ng.utils import (
+    generate_resume_candidate_description,
+    newline_join,
+    request_comment,
+    set_all_loggers_level,
+)
 
 """Tests for checkbox_ng.utils"""
+
+
+class TestUtilsFunctions(unittest.TestCase):
+    @patch("checkbox_ng.utils.Colorizer", new=MagicMock())
+    @patch("builtins.print")
+    @patch("builtins.input")
+    def test_request_comment(self, input_mock, print_mock):
+        input_mock.side_effect = ["", "failure"]
+
+        comment = request_comment("Job Name")
+
+        self.assertEqual(comment, "failure")
+
+    def test_generate_resume_candidate_description_default_time(self):
+        candidate_mock = MagicMock()
+        candidate_mock.metadata.app_blob = b'{ "testplan_id" : "123" }'
+        candidate_mock.metadata.title = "Title"
+        candidate_mock.metadata.last_job_start_time = None
+        candidate_mock.metadata.running_job_name = "Test"
+
+        description = generate_resume_candidate_description(candidate_mock)
+
+        self.assertIn("Unknown", description)
+        self.assertIn("123", description)
+        self.assertIn("Title", description)
+        self.assertIn("Test", description)
+
+    def test_generate_resume_candidate_description(self):
+        candidate_mock = MagicMock()
+        candidate_mock.metadata.app_blob = b'{ "testplan_id" : "123" }'
+        candidate_mock.metadata.title = "Title"
+        candidate_mock.metadata.last_job_start_time = 1
+        # let's create a real point in time that we can verify on the screen
+        date = datetime.datetime(2023, 1, 1, tzinfo=datetime.timezone.utc)
+        candidate_mock.metadata.last_job_start_time = date.timestamp()
+        candidate_mock.metadata.running_job_name = "Test"
+
+        description = generate_resume_candidate_description(candidate_mock)
+
+        self.assertIn("2023", description)
+        self.assertIn("123", description)
+        self.assertIn("Title", description)
+        self.assertIn("Test", description)
 
 
 class TestNewlineJoin(unittest.TestCase):

@@ -858,6 +858,7 @@ class SessionAssistant:
                 self.get_session_id: "used internally by get_job",
                 self.get_category: "used by UIs to represent a job",
                 self.get_manifest_repr: "to know which manifests should be filled",
+                self.finalize_session: "to abandon the session",
             },
         )
         return [job.id for job in self._context.state.run_list]

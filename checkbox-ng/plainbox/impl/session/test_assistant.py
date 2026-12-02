@@ -198,6 +198,23 @@ class SessionAssistantTests(morris.SignalTestCase):
         "plainbox.impl.session.assistant.UsageExpectation",
     )
     @mock.patch("plainbox.impl.session.assistant.select_units")
+    def test_start_setup_allows_finalize_session(
+        self, select_units_mock, usage_expectation_mock, select_providers_mock
+    ):
+        # the operator may go back from the setup manifest screen, which
+        # abandons the session
+        self_mock = mock.MagicMock()
+
+        SessionAssistant.start_setup(self_mock)
+
+        allow_all = usage_expectation_mock.of(self_mock).allow_all
+        allowed_calls = allow_all.call_args[0][1]
+        self.assertIn(self_mock.finalize_session, allowed_calls)
+
+    @mock.patch(
+        "plainbox.impl.session.assistant.UsageExpectation",
+    )
+    @mock.patch("plainbox.impl.session.assistant.select_units")
     def test_finish_setup(
         self, select_units_mock, usage_expectation_mock, select_providers_mock
     ):

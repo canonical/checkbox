@@ -266,13 +266,14 @@ class Launcher(MainLoopStage, ReportsStage):
                 self._start_new_session()
                 while not something_got_chosen:
                     try:
-                        self._select_test_plan_and_continue()
                         try:
+                            self._select_test_plan_and_continue()
                             self._pick_jobs_to_run()
                         except GoBack:
                             # operator asked to return to the test plan
                             # selection; the current session has already been
-                            # bootstrapped, so abandon it and start fresh
+                            # set up or bootstrapped, so abandon it and start
+                            # fresh
                             self.sa.finalize_session()
                             self._start_new_session()
                             continue

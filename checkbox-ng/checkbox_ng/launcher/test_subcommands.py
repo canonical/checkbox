@@ -1196,6 +1196,38 @@ class TestLauncher(TestCase):
             self_mock._select_test_plan_and_continue.call_count, 2
         )
 
+    @patch("checkbox_ng.launcher.subcommands.load_configs")
+    @patch("checkbox_ng.launcher.subcommands.Colorizer", new=MagicMock())
+    def test_invoked_go_back_from_setup_manifest(self, load_config_mock):
+        # A GoBack from the manifest shown while setting up abandons the
+        # session and returns to the test plan selection screen.
+        self_mock = MagicMock()
+        self_mock._auto_resume_session.return_value = False
+        self_mock._select_test_plan_and_continue.side_effect = [
+            GoBack(),
+            None,
+        ]
+        self_mock._maybe_auto_rerun_jobs.return_value = False
+
+        ctx_mock = MagicMock()
+        ctx_mock.args.verify = False
+        ctx_mock.args.version = False
+        ctx_mock.args.verbose = False
+        ctx_mock.args.debug = False
+        ctx_mock.sa.get_resumable_sessions.return_value = []
+        ctx_mock.sa.get_static_todo_list.return_value = False
+
+        load_config_mock.return_value.get_value.return_value = "normal"
+
+        Launcher.invoked(self_mock, ctx_mock)
+
+        self_mock.sa.finalize_session.assert_called_once_with()
+        self.assertEqual(self_mock._start_new_session.call_count, 2)
+        self.assertEqual(
+            self_mock._select_test_plan_and_continue.call_count, 2
+        )
+        self_mock._pick_jobs_to_run.assert_called_once_with()
+
     def test__select_test_plan_and_continue_automated_ok(self):
         self_mock = MagicMock()
 

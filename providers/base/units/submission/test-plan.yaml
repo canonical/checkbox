@@ -1,0 +1,31 @@
+id: submission-cert-full
+unit: test plan
+name: Full submission resources
+description: Full submission resources
+include: []
+nested_part:
+  - submission-cert-manual
+  - submission-cert-automated
+---
+id: submission-cert-manual
+unit: test plan
+name: Manual submission resources
+description: Manual submission resources
+include: []
+mandatory_include:
+  - miscellanea/device_check
+---
+id: submission-cert-automated
+unit: test plan
+name: Automated submission resources
+description: Automated submission resources
+include: []
+mandatory_include:
+# Meta-job to include required resources, don't remove.
+  - miscellanea/submission-resources
+  - info/systemd-analyze:
+      certification-status: non-blocker
+  - info/systemd-analyze-critical-chain:
+      certification-status: non-blocker
+  - info/kernel-config-iommu-flag:
+      certification-status: non-blocker

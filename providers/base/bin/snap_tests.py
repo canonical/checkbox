@@ -94,6 +94,7 @@ class SnapList:
                 "core20",
                 "core22",
                 "core24",
+                "core26",
             ):
                 print("Found a core snap")
                 print(snap["name"], snap["version"], snap["revision"])

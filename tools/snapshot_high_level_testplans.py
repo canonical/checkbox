@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 NAMESPACE = "com.canonical.certification::"
 WATCHED_EXACT = {NAMESPACE + "sru", NAMESPACE + "sru-server"}
 WATCHED_PREFIX = NAMESPACE + "client-cert"
+MAX_WORKERS = 8
 
 
 def is_watched(testplan_id: str) -> bool:
@@ -77,7 +78,10 @@ def main(args):
     testplan_ids = list_high_level_testplans()
     # each expansion is a separate checkbox-cli process taking ~1.5s, so
     # expanding the ~120 plans one by one would take minutes
-    with ThreadPoolExecutor(max_workers=os.cpu_count()) as pool:
+    # so use a ThreadPoolExecutor
+    # os.cpu_count() may report the host's cores, not the CI limits, so cap it
+    workers = min(os.cpu_count() or 1, MAX_WORKERS)
+    with ThreadPoolExecutor(max_workers=workers) as pool:
         expanded = list(pool.map(expand_testplan, testplan_ids))
     with open(args.output, "w") as fp:
         json.dump(dict(zip(testplan_ids, expanded)), fp, sort_keys=True)

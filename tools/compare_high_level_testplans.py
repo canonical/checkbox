@@ -12,12 +12,11 @@ like:
 """
 
 import argparse
-import difflib
 import json
 import os
 import sys
 
-MAX_DIFF_LINES = 100
+WARNING = "## WARNING: This modifies {}"
 
 
 def open_json(json_file: str) -> dict:
@@ -38,37 +37,14 @@ def diff_testplans(this_branch: dict, main: dict) -> list[str]:
     )
 
 
-def warning_for(testplan_id: str) -> str:
-    return "## WARNING: This modifies " + testplan_id
-
-
 def has_warning(pr_body: str, testplan_id: str) -> bool:
     """
-    Check that the whole line is there, so that the warning for
+    Check that warning in the PR is there and the whole
+    line is there, so that the warning for
     `...::sru-server` doesn't count as the one for `...::sru`.
     """
-    expected = warning_for(testplan_id)
+    expected = WARNING.format(testplan_id)
     return any(line.strip() == expected for line in pr_body.splitlines())
-
-
-def show_diff(testplan_id: str, this_branch: dict, main: dict) -> None:
-    def dump(content):
-        if content is None:
-            return []
-        return json.dumps(content, indent=2, sort_keys=True).splitlines()
-
-    diff = list(
-        difflib.unified_diff(
-            dump(main.get(testplan_id)),
-            dump(this_branch.get(testplan_id)),
-            fromfile="main/" + testplan_id,
-            tofile="this_branch/" + testplan_id,
-            lineterm="",
-        )
-    )
-    print("\n".join(diff[:MAX_DIFF_LINES]))
-    if len(diff) > MAX_DIFF_LINES:
-        print("... {} more lines".format(len(diff) - MAX_DIFF_LINES))
 
 
 def compare(this_branch_file: str, main_file: str, pr_body: str) -> int:
@@ -80,8 +56,7 @@ def compare(this_branch_file: str, main_file: str, pr_body: str) -> int:
         return 0
     missing = []
     for testplan_id in modified:
-        print("Difference of {}".format(testplan_id))
-        show_diff(testplan_id, this_branch, main)
+        print("Modified: " + testplan_id)
         if not has_warning(pr_body, testplan_id):
             missing.append(testplan_id)
     if not missing:
@@ -90,7 +65,7 @@ def compare(this_branch_file: str, main_file: str, pr_body: str) -> int:
     print("Missing warning for the modification of:")
     print("Include the following in your PR description:")
     for testplan_id in missing:
-        print("  " + warning_for(testplan_id))
+        print("  " + WARNING.format(testplan_id))
     return 1
 
 

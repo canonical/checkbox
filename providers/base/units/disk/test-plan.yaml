@@ -100,7 +100,7 @@ bootstrap_include:
 id: server-disk
 unit: test plan
 name: Server Disk Tests
-description: AUtomated disk tests for Ubuntu Server
+description: Automated disk tests for Ubuntu Server
 include:
   - disk/detect:
       certification-status: blocker

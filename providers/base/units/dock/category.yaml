@@ -1,0 +1,31 @@
+unit: category
+id: dock
+name: Docking station tests
+---
+unit: category
+id: dock-display
+name: Docking station display tests
+---
+unit: category
+id: dock-audio
+name: Docking station audio tests
+---
+unit: category
+id: dock-network
+name: Docking station network tests
+---
+unit: category
+id: dock-usb
+name: Docking station usb tests
+---
+unit: category
+id: dock-hotplug
+name: Docking station hotplug tests
+---
+unit: category
+id: suspend-undock-resume
+name: Docking station functional tests after suspend, undocked, resume.
+---
+unit: category
+id: suspend-dock-resume
+name: Docking station functional tests after suspend, undocked, docked, resume.

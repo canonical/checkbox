@@ -1,0 +1,31 @@
+# Copyright 2025 Canonical Ltd.
+# All rights reserved.
+unit: manifest entry
+id: has_dock_ethernet_adapter
+name: An Ethernet Port on dock
+prompt: Does this dock has the following features?
+value-type: bool
+---
+unit: manifest entry
+id: has_dock_headset
+name: Headset (Headphones + Microphone) port on dock
+prompt: Does this dock has the following features?
+value-type: bool
+---
+unit: manifest entry
+id: has_dock_thunderbolt3
+name: Thunderbolt 3 Support on dock
+prompt: Does this dock has the following features?
+value-type: bool
+---
+unit: manifest entry
+id: has_dock_usbc_data
+name: USB Type-C Data (e.g. HID, Drives, Ethernet) on dock
+prompt: Does this dock has the following features?
+value-type: bool
+---
+unit: manifest entry
+id: has_dock_usbc_video
+name: USB Type-C Video Adapter (USB-C to HDMI/DP/...) on dock
+prompt: Does this dock has the following features?
+value-type: bool

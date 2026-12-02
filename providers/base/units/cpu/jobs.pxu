@@ -1,6 +1,7 @@
 plugin: shell
 category_id: com.canonical.plainbox::cpu
 id: cpu/scaling_test
+before: suspend/suspend_advanced_auto
 estimated_duration: 150.0
 requires:
  executable.name == 'fwts'
@@ -45,6 +46,7 @@ plugin: attachment
 mime-type: text/plain
 category_id: com.canonical.plainbox::cpu
 id: cpu/scaling_test-log-attach
+before: suspend/suspend_advanced_auto
 estimated_duration: 1.0
 depends: cpu/scaling_test
 command: [[ -e "${PLAINBOX_SESSION_SHARE}"/scaling_test.log ]] && cat "${PLAINBOX_SESSION_SHARE}"/scaling_test.log
@@ -68,6 +70,7 @@ _purpose:
 plugin: shell
 category_id: com.canonical.plainbox::cpu
 id: cpu/maxfreq_test
+before: suspend/suspend_advanced_auto
 estimated_duration: 0.6
 requires: executable.name == 'fwts'
  cpuinfo.platform in ("i386", "x86_64")
@@ -213,6 +216,7 @@ _description:
 
 plugin:shell
 id: cpu/cstates
+before: suspend/suspend_advanced_auto
 estimated_duration: 10.0
 requires:
  executable.name == 'fwts'

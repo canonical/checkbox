@@ -126,7 +126,6 @@ command:
     get_firmware_info_fwupd.py
 
 id: firmware/fwupdmgr_get_bios_setting
-flags: also-after-suspend
 plugin: attachment
 user: root
 category_id: com.canonical.plainbox::firmware

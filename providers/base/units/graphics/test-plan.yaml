@@ -165,8 +165,6 @@ include:
       certification-status: blocker
   - after-suspend-graphics/vulkaninfo-debug:
       certification-status: blocker
-  - after-suspend-graphics/vulkaninfo-api-version:
-      certification-status: blocker
 ---
 id: after-suspend-graphics-gpu-cert-automated
 unit: test plan

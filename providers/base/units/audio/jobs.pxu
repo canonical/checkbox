@@ -14,7 +14,6 @@ _summary: Check if audio devices can be detected.
 plugin: shell
 category_id: com.canonical.plainbox::audio
 id: audio/valid-sof-firmware-sig
-flags: also-after-suspend
 imports: from com.canonical.plainbox import manifest
 requires:
  manifest.has_audio_playback == 'True'
@@ -762,7 +761,7 @@ plugin: attachment
 mime-type: text/plain
 category_id: com.canonical.plainbox::audio
 id: after-suspend-audio/alsa_info_attachment
-depends: audio/alsa_info_collect
+depends: after-suspend-audio/alsa_info_collect
 estimated_duration: 1.0
 command: [ -e "${PLAINBOX_SESSION_SHARE}"/after_suspend_alsa_info.log ] && cat "${PLAINBOX_SESSION_SHARE}"/after_suspend_alsa_info.log
 _purpose: Attaches the audio hardware data collection log to the results.

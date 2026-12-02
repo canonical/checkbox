@@ -44,6 +44,20 @@ include:
 bootstrap_include:
     fwts
 
+id: after-suspend-misc-client-cert-automated
+unit: test plan
+_name: Miscellaneous client tests after suspend (automated)
+_description:
+ Miscellaneous client tests (fwts, dmi, oops)
+ (automated)
+include:
+    after-suspend-firmware/fwts_wakealarm.*                      certification-status=blocker
+    after-suspend-firmware/fwts_uefirtvariable.*                 certification-status=blocker
+    after-suspend-miscellanea/oops                               certification-status=blocker
+    after-suspend-miscellanea/oops_results.log
+bootstrap_include:
+    fwts
+
 id: misc-client-cert-blockers
 unit: test plan
 _name: Miscellaneous client tests (certification blockers only)

@@ -358,6 +358,20 @@ environ: PLAINBOX_SESSION_SHARE
 command:
  checkbox-support-fwts_test -l "$PLAINBOX_SESSION_SHARE"/fwts_oops_results.log -t oops
 
+plugin: shell
+id: after-suspend-miscellanea/oops
+category_id: com.canonical.plainbox::miscellanea
+estimated_duration: 10.0
+requires: executable.name == 'fwts'
+user: root
+_description:
+ Run Firmware Test Suite (FWTS) oops tests after suspend/resume.
+_summary:
+ Run FWTS OOPS check after suspend
+environ: PLAINBOX_SESSION_SHARE
+command:
+ checkbox-support-fwts_test -l "$PLAINBOX_SESSION_SHARE"/fwts_oops_results_after_suspend.log -t oops
+
 plugin: attachment
 mime-type: application/x-xz
 category_id: com.canonical.plainbox::miscellanea
@@ -367,6 +381,14 @@ command:
  [ -e "${PLAINBOX_SESSION_SHARE}"/fwts_oops_results.log ] && xz -c "${PLAINBOX_SESSION_SHARE}"/fwts_oops_results.log
 _purpose: Attaches the FWTS oops results log to the submission
 _summary: Attach the FWTS oops results for submission.
+
+plugin: attachment
+mime-type: application/x-xz
+category_id: com.canonical.plainbox::miscellanea
+estimated_duration: 0.5
+id: after-suspend-miscellanea/oops_results.log
+after: after-suspend-miscellanea/oops
+command: [ -e "${PLAINBOX_SESSION_SHARE}"/fwts_oops_results_after_suspend.log ] && xz -c "${PLAINBOX_SESSION_SHARE}"/fwts_oops_results_after_suspend.log
 
 plugin:shell
 id: miscellanea/olog

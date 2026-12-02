@@ -27,12 +27,8 @@ unit: test plan
 _name: Power Management precheck tests (Manual)
 _description: Power Management precheck tests (Manual)
 include:
-    power-management/suspend-on-battery-power-setup
-    power-management/suspend-on-battery-power-test      certification-status=blocker
-    power-management/suspend-on-battery-power-teardown
-    power-management/suspend-on-AC-power-setup
-    power-management/suspend-on-AC-power-test           certification-status=blocker
-    power-management/suspend-on-AC-power-teardown
+    power-management/suspend-on-battery-power           certification-status=blocker
+    power-management/suspend-on-AC-power                certification-status=blocker
     suspend/oops_after_suspend                          certification-status=blocker
     suspend/oops_results_after_suspend.log
 

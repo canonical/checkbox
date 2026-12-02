@@ -3,6 +3,7 @@ unit: packaging meta-data
 os-id: debian
 Depends: nvme-cli
 ---
+# The stress/disk_stress_ng_test job requires uuid-runtime package
 unit: packaging meta-data
 os-id: debian
 Depends: uuid-runtime

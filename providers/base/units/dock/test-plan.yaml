@@ -417,7 +417,7 @@ include:
 id: suspend-undock-resume-test
 unit: test plan
 name: After suspend Dock Hot-plug Cert tests
-description: Test for after susepnd then undock then resume the system.
+description: Test for after suspend then undock then resume the system.
 include:
   - dock/suspend-undock-resume
   - dock/all-initial

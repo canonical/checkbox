@@ -15,9 +15,9 @@ purpose: |
   implementations is in use
 command: |
   if [ "$CHECKBOX_RUNNING_STRICT_SNAP" = "1" ]; then
-  fde_tests.py
+    fde_tests.py
   else
-  fde_tests.py desktop
+    fde_tests.py desktop
   fi
 estimated_duration: '2.0'
 ---

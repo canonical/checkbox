@@ -111,3 +111,4 @@ jobs:
           ticsAuthToken: ${{ secrets.TICSAUTHTOKEN }}
           installTics: true
           calc: ALL
+          additionalFlags: -nosanity

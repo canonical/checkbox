@@ -17,6 +17,10 @@ concurrency:
 
 jobs:
   TICS:
+    # Fork PRs must not run modified workflow code on the self-hosted runner.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: self-hosted-linux-amd64-resolute-large-tiobe
     environment: TICS
     permissions:

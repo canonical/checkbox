@@ -522,6 +522,23 @@ def make_sandbox(root, category, name, binary=None):
     return sandbox, run_dir
 
 
+def snap_run_app(root):
+    """Return the run app of the snap that ships this tree, else None.
+
+    A snap-shipped tree (/snap/<snap>/<revision>/cuda-samples) must be
+    run through the snap's own ``run <category> <sample>`` app: only
+    inside the snap are the unmodified NVIDIA libraries on the loader
+    path, and the app keeps its own disposable sandbox.
+    """
+    match = re.match(
+        r"/snap/([^/]+)/[^/]+/cuda-samples$", os.path.realpath(root)
+    )
+    if not match:
+        return None
+    app = "/snap/bin/{}.run".format(match.group(1))
+    return app if os.path.exists(app) else None
+
+
 def cmd_run(args):
     root = resolve_root(args.path)
     binary = find_binary(root, args.category, args.name)
@@ -534,8 +551,14 @@ def cmd_run(args):
             )
         )
     timeout = run_timeout()
-    sandbox, run_dir = make_sandbox(root, args.category, args.name, binary)
-    print("** Executing {} (timeout {:g}s)".format(binary, timeout))
+    app = snap_run_app(root)
+    if app:
+        sandbox, run_dir = None, None
+        command = [app, args.category, args.name]
+    else:
+        sandbox, run_dir = make_sandbox(root, args.category, args.name, binary)
+        command = [binary]
+    print("** Executing {} (timeout {:g}s)".format(" ".join(command), timeout))
     sys.stdout.flush()
     try:
         # start_new_session: a hanging sample (e.g. an EGL render loop
@@ -544,10 +567,10 @@ def cmd_run(args):
         # forever.
         try:
             proc = subprocess.Popen(
-                [binary], cwd=run_dir, start_new_session=True
+                command, cwd=run_dir, start_new_session=True
             )
         except OSError as exc:
-            raise SystemExit("Cannot execute {}: {}".format(binary, exc))
+            raise SystemExit("Cannot execute {}: {}".format(command[0], exc))
         try:
             return proc.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -570,7 +593,8 @@ def cmd_run(args):
             )
             return 1
     finally:
-        shutil.rmtree(sandbox, ignore_errors=True)
+        if sandbox:
+            shutil.rmtree(sandbox, ignore_errors=True)
 
 
 def main(argv=None):

@@ -629,6 +629,53 @@ class CommandTests(unittest.TestCase):
         self.assertIn("Cannot execute", str(ctx.exception))
         self.assertIn("deviceQuery", str(ctx.exception))
 
+    def test_snap_run_app_only_for_snap_trees(self):
+        with patch("cuda_samples.os.path.exists", return_value=True):
+            self.assertEqual(
+                cuda_samples.snap_run_app("/snap/my-samples/x1/cuda-samples"),
+                "/snap/bin/my-samples.run",
+            )
+            self.assertIsNone(
+                cuda_samples.snap_run_app("/opt/nvidia/cuda-samples")
+            )
+        # A snap that ships no run app keeps the direct execution path.
+        with patch("cuda_samples.os.path.exists", return_value=False):
+            self.assertIsNone(
+                cuda_samples.snap_run_app("/snap/my-samples/x1/cuda-samples")
+            )
+
+    @patch("cuda_samples.subprocess.Popen")
+    def test_run_snap_tree_goes_through_the_snap_app(self, popen):
+        popen.return_value.wait.return_value = 0
+        with tempfile.TemporaryDirectory() as tmp:
+            make_tree(
+                tmp,
+                [("0_Introduction", "deviceQuery")],
+                binary_at=lambda c, n: os.path.join(tmp, "Samples", c, n, n),
+            )
+            with patch.object(
+                cuda_samples, "snap_run_app", return_value="/snap/bin/s.run"
+            ):
+                with patch.object(cuda_samples, "make_sandbox") as sandbox:
+                    self.assertEqual(
+                        cuda_samples.main(
+                            [
+                                "--path",
+                                tmp,
+                                "run",
+                                "0_Introduction",
+                                "deviceQuery",
+                            ]
+                        ),
+                        0,
+                    )
+        sandbox.assert_not_called()
+        self.assertEqual(
+            popen.call_args[0][0],
+            ["/snap/bin/s.run", "0_Introduction", "deviceQuery"],
+        )
+        self.assertIsNone(popen.call_args[1]["cwd"])
+
     @patch("cuda_samples.subprocess.Popen")
     def test_run_propagates_exit_code_and_uses_sandbox(self, popen):
         popen.return_value.wait.return_value = 7

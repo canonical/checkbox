@@ -25,7 +25,10 @@ Checkbox runs:
   BSP layout).  Any other location works via `CUDA_SAMPLES_PATH`.
 - **Ubuntu Core**: the cuda-samples snap ships the prebuilt tree and
   must expose it at `/snap/<name>/current/cuda-samples` — the layout
-  this suite auto-discovers.
+  this suite auto-discovers. A snap-shipped tree is run through the
+  snap's own app, `<name>.run <category> <sample>`, the same call an
+  end user makes: only inside the snap are the NVIDIA libraries on the
+  loader path, so no `LD_LIBRARY_PATH` is needed in the launcher.
 
 The `ce-oem-cuda/samples-readiness` job fails the whole suite early when the
 tree is missing, contains no built binaries, or (for git checkouts) is

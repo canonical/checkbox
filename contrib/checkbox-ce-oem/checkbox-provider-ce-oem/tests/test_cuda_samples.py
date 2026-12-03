@@ -20,6 +20,7 @@
 import io
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -511,6 +512,49 @@ class ExcludeTests(unittest.TestCase):
                     0,
                 )
         self.assertIn("waived itself", stdout.getvalue())
+
+
+class CppLayoutTests(unittest.TestCase):
+    """cuda-samples >= v13.4 keeps the samples in cpp/, not Samples/."""
+
+    def test_cpp_tree_is_resolved_discovered_and_run_from_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binary = os.path.join(
+                tmp, "build", "cpp", "0_Introduction", "vectorAdd", "vectorAdd"
+            )
+            os.makedirs(
+                os.path.join(tmp, "cpp", "0_Introduction", "vectorAdd")
+            )
+            os.makedirs(os.path.dirname(binary))
+            with open(binary, "w") as stream:
+                stream.write("#!/bin/sh\n")
+            os.chmod(binary, 0o755)
+            self.assertEqual(
+                cuda_samples.resolve_root(tmp), os.path.realpath(tmp)
+            )
+            self.assertEqual(
+                list(cuda_samples.discover_samples(tmp)),
+                [("0_Introduction", "vectorAdd")],
+            )
+            self.assertEqual(
+                cuda_samples.find_binary(tmp, "0_Introduction", "vectorAdd"),
+                binary,
+            )
+            sandbox, run_dir = cuda_samples.make_sandbox(
+                tmp, "0_Introduction", "vectorAdd", binary
+            )
+            try:
+                self.assertEqual(
+                    run_dir,
+                    os.path.join(
+                        sandbox, "cpp", "0_Introduction", "vectorAdd"
+                    ),
+                )
+                self.assertTrue(
+                    os.path.exists(os.path.join(run_dir, "vectorAdd"))
+                )
+            finally:
+                shutil.rmtree(sandbox)
 
 
 class VersionTests(unittest.TestCase):

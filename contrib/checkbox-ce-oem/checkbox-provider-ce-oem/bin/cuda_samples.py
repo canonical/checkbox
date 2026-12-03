@@ -71,11 +71,24 @@ def candidate_roots():
     return [CLASSIC_DEFAULT_ROOT] + sorted(glob.glob(SNAP_ROOT_GLOB))
 
 
+# The directory that holds the sample categories: upstream renamed
+# Samples/ to cpp/ in cuda-samples v13.4.
+SAMPLES_SUBDIRS = ("Samples", "cpp")
+
+
+def samples_subdir(root):
+    """Return the name of the samples directory of this tree, or None."""
+    for name in SAMPLES_SUBDIRS:
+        if os.path.isdir(os.path.join(root, name)):
+            return name
+    return None
+
+
 def resolve_root(path=None):
-    """Return the first candidate containing a Samples/ directory."""
+    """Return the first candidate containing a samples directory."""
     candidates = [path] if path else candidate_roots()
     for candidate in candidates:
-        if os.path.isdir(os.path.join(candidate, "Samples")):
+        if samples_subdir(candidate):
             return os.path.realpath(candidate)
     raise SystemExit(
         "No cuda-samples tree found (tried: {}). This suite is "
@@ -112,7 +125,7 @@ def _sample_dirs(parent):
 
 def discover_samples(root):
     """Yield (category, name) for every sample source directory."""
-    samples_dir = os.path.join(root, "Samples")
+    samples_dir = os.path.join(root, samples_subdir(root))
     for category in _sample_dirs(samples_dir):
         category_dir = os.path.join(samples_dir, category)
         if category == NESTED_CATEGORY:
@@ -128,13 +141,14 @@ def discover_samples(root):
 def binary_candidates(root, category, name):
     """Possible binary locations, covering both cuda-samples eras."""
     arch = platform.machine()
+    subdir = samples_subdir(root) or SAMPLES_SUBDIRS[0]
     return [
         # Makefile era (<= v12.5): binary built in the sample dir...
-        os.path.join(root, "Samples", category, name, name),
+        os.path.join(root, subdir, category, name, name),
         # ...and copied to the flat release dir.
         os.path.join(root, "bin", arch, "linux", "release", name),
         # cmake era (>= v13.0).
-        os.path.join(root, "build", "Samples", category, name, name),
+        os.path.join(root, "build", subdir, category, name, name),
     ]
 
 
@@ -502,9 +516,10 @@ def make_sandbox(root, category, name, binary=None):
 
     Returns (sandbox_root, run_dir); the caller removes sandbox_root.
     """
-    source_dir = os.path.join(root, "Samples", category, name)
+    subdir = samples_subdir(root) or SAMPLES_SUBDIRS[0]
+    source_dir = os.path.join(root, subdir, category, name)
     sandbox = tempfile.mkdtemp(prefix="cuda-sample-")
-    run_dir = os.path.join(sandbox, "Samples", category, name)
+    run_dir = os.path.join(sandbox, subdir, category, name)
     if os.path.isdir(source_dir):
         shutil.copytree(source_dir, run_dir)
     else:

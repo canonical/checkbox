@@ -301,7 +301,7 @@ class TestS3OrS5System(unittest.TestCase):
         mock_check_output.return_value = b""
         s3_or_s5_system("s5")
         mock_check_output.assert_called_once_with(
-            ["systemctl", "poweroff"], stderr=subprocess.STDOUT
+            ["systemctl", "poweroff", "-i"], stderr=subprocess.STDOUT
         )
 
     def test_invalid_type(self):

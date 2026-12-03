@@ -33,7 +33,7 @@ _steps:
 _verification:
  Did the DUT wake up from S5?
 plugin: user-interact-verify
-command: poweroff
+command: systemctl poweroff -i
 user: root
 category_id: com.canonical.plainbox::wireless
 estimated_duration: 120
@@ -61,7 +61,7 @@ _steps:
 _verification:
  Did the SUT wake up from S5?
 plugin: user-interact-verify
-command: poweroff
+command: systemctl poweroff -i
 user: root
 category_id: com.canonical.plainbox::wireless
 estimated_duration: 120

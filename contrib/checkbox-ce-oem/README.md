@@ -227,4 +227,11 @@ e.g. ALSA_UCM_LOOPBACK_PAIRING=Line2:Line1,Line4:Line3
 id: ce-oem-audio/alsa-ucm-loopback-tests (optional, default 10)
 ALSA_UCM_LOOPBACK_DURATION={seconds}
 e.g. ALSA_UCM_LOOPBACK_DURATION=10
+
+id: ce-oem-cuda-automated (all optional)
+CUDA_SAMPLES_PATH={prebuilt cuda-samples tree}  (default /opt/nvidia/cuda-samples, then /snap/*/current/cuda-samples)
+CUDA_SAMPLES_TIMEOUT={seconds}  (per-sample timeout, default 300)
+CUDA_SAMPLES_EXCLUDE_FILE={list name in data/cuda/ | absolute path}  (default exclude_jobs.json)
+e.g. CUDA_SAMPLES_EXCLUDE_FILE=exclude_jobs.jetson.json
+See checkbox-provider-ce-oem/units/cuda/README.md
 ```

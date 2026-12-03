@@ -113,8 +113,11 @@ The rule for the shipped lists: exclude as little as possible.
   `reason`.
 
 Multi-GPU samples are in no list. On a single-GPU device such a
-sample waives itself (cuda-samples exit code 2); the job then passes
-and its output says the sample waived itself.
+sample waives itself: it prints a waive message ("Waiving ..." or
+"... required to run ...") and exits with the cuda-samples code 2.
+The job then passes and its output says the sample waived itself.
+Exit code 2 without such a message is a failure: some samples use
+the same code when an input file is not found.
 
 ### Starting from a shipped list: `include`
 

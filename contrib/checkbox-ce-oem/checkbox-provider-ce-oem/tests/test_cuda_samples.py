@@ -462,8 +462,41 @@ class ExcludeTests(unittest.TestCase):
             )
 
     @patch("cuda_samples.subprocess.Popen")
+    def test_run_exit_2_without_waive_message_fails(self, popen):
+        # e.g. an NPP sample that cannot find its input file also
+        # exits with the waive code: that must stay a failure.
+        popen.return_value.wait.return_value = cuda_samples.EXIT_WAIVED
+        popen.return_value.stdout = io.StringIO(
+            "teapot_512x512_8u.raw file not found.. exiting\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            make_tree(
+                tmp,
+                [("4_CUDA_Libraries", "watershedSegmentationNPP")],
+                binary_at=lambda c, n: os.path.join(tmp, "Samples", c, n, n),
+            )
+            with patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                self.assertEqual(
+                    cuda_samples.main(
+                        [
+                            "--path",
+                            tmp,
+                            "run",
+                            "4_CUDA_Libraries",
+                            "watershedSegmentationNPP",
+                        ]
+                    ),
+                    cuda_samples.EXIT_WAIVED,
+                )
+        self.assertIn("counted as failed", stdout.getvalue())
+        self.assertIn("file not found", stdout.getvalue())
+
+    @patch("cuda_samples.subprocess.Popen")
     def test_run_waived_sample_passes_with_a_note(self, popen):
         popen.return_value.wait.return_value = cuda_samples.EXIT_WAIVED
+        popen.return_value.stdout = io.StringIO(
+            "Two GPUs are required to run simpleCUFFT_MGPU sample code\n"
+        )
         with tempfile.TemporaryDirectory() as tmp:
             make_tree(
                 tmp,

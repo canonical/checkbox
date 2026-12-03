@@ -43,11 +43,15 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 
 DEFAULT_TIMEOUT = 300.0
 # cuda-samples' own exit code for "this sample does not apply here"
 # (EXIT_WAIVED in Common/helper_functions.h).
 EXIT_WAIVED = 2
+# What a sample prints when it really waives itself: "Waiving test.",
+# "Waiving the sample", "Two GPUs are required to run <sample>".
+WAIVE_MESSAGE = re.compile(r"waiv|required to run", re.IGNORECASE)
 CLASSIC_DEFAULT_ROOT = "/opt/nvidia/cuda-samples"
 # Layout contract for the Ubuntu Core cuda-samples snap (OEMQA-6850):
 # the snap must expose the prebuilt tree at <snap>/cuda-samples.
@@ -525,6 +529,18 @@ def make_sandbox(root, category, name, binary=None):
     return sandbox, run_dir
 
 
+def _relay_output(stream, said_waived):
+    """Copy the sample's output to ours; note a waive message.
+
+    Only with the sample's own waive message is exit code 2 a waive.
+    """
+    for line in stream:
+        sys.stdout.write(line)
+        if WAIVE_MESSAGE.search(line):
+            said_waived.append(True)
+    sys.stdout.flush()
+
+
 def snap_run_app(root):
     """Return the run app of the snap that ships this tree, else None.
 
@@ -570,13 +586,25 @@ def cmd_run(args):
         # forever.
         try:
             proc = subprocess.Popen(
-                command, cwd=run_dir, start_new_session=True
+                command,
+                cwd=run_dir,
+                start_new_session=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                universal_newlines=True,
+                errors="replace",
             )
         except OSError as exc:
             raise SystemExit("Cannot execute {}: {}".format(command[0], exc))
+        said_waived = []
+        relay = threading.Thread(
+            target=_relay_output, args=(proc.stdout, said_waived), daemon=True
+        )
+        relay.start()
         try:
             code = proc.wait(timeout=timeout)
-            if code == EXIT_WAIVED:
+            relay.join(timeout=10)
+            if code == EXIT_WAIVED and said_waived:
                 # The sample decided it does not apply to this device
                 # (for example a multi-GPU sample on one GPU). That is
                 # not a failure and needs no per-device exclude entry.
@@ -587,6 +615,16 @@ def cmd_run(args):
                     )
                 )
                 return 0
+            if code == EXIT_WAIVED:
+                # Some samples also exit with this code on an error
+                # (e.g. an input file that is not found). Without the
+                # sample's own waive message it is a failure.
+                print(
+                    "{}/{} exit code {} without a waive message: "
+                    "counted as failed".format(
+                        args.category, args.name, EXIT_WAIVED
+                    )
+                )
             return code
         except subprocess.TimeoutExpired:
             try:

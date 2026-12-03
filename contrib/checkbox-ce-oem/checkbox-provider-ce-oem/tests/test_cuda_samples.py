@@ -269,10 +269,25 @@ class ExcludeTests(unittest.TestCase):
         ):
             excludes = cuda_samples.load_excludes()
         names = [entry["name"] for entry in excludes]
+        # The default excludes no real test: only ptxgen, a tool that
+        # needs an input file. Display samples are in the no-gui
+        # list; multi-GPU samples waive themselves at run time.
+        self.assertEqual(names, ["ptxgen"])
+
+    def test_shipped_no_gui_list_via_bare_name(self):
+        data_dir = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "data",
+        )
+        env = {
+            "PLAINBOX_PROVIDER_DATA": data_dir,
+            "CUDA_SAMPLES_EXCLUDE_FILE": "exclude_jobs.no-gui.json",
+        }
+        with patch.dict(os.environ, env, clear=True):
+            names = [e["name"] for e in cuda_samples.load_excludes()]
         self.assertIn("simpleGLES", names)
-        # Jetson/L4T-specific excludes live in the jetson list, not
-        # the universal default (they run fine on e.g. a GB300).
-        self.assertNotIn("matrixMul_nvrtc", names)
+        self.assertIn("ptxgen", names)
+        self.assertNotIn("simpleCUFFT_MGPU", names)
 
     def test_shipped_jetson_list_via_bare_name(self):
         data_dir = os.path.join(
@@ -443,8 +458,26 @@ class ExcludeTests(unittest.TestCase):
             os.path.join(data_dir, "cuda", "exclude_jobs.jetson.json")
         ) as stream:
             self.assertEqual(
-                json.load(stream).get("include"), "exclude_jobs.json"
+                json.load(stream).get("include"), "exclude_jobs.no-gui.json"
             )
+
+    @patch("cuda_samples.subprocess.Popen")
+    def test_run_waived_sample_passes_with_a_note(self, popen):
+        popen.return_value.wait.return_value = cuda_samples.EXIT_WAIVED
+        with tempfile.TemporaryDirectory() as tmp:
+            make_tree(
+                tmp,
+                [("0_Introduction", "simpleP2P")],
+                binary_at=lambda c, n: os.path.join(tmp, "Samples", c, n, n),
+            )
+            with patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                self.assertEqual(
+                    cuda_samples.main(
+                        ["--path", tmp, "run", "0_Introduction", "simpleP2P"]
+                    ),
+                    0,
+                )
+        self.assertIn("waived itself", stdout.getvalue())
 
 
 class VersionTests(unittest.TestCase):

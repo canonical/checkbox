@@ -1,6 +1,6 @@
 {
     "$schema": "exclude_jobs.schema.json",
-    "include": "exclude_jobs.json",
+    "include": "exclude_jobs.no-gui.json",
     "excludes": [
         {
             "name": "cuDLAErrorReporting",

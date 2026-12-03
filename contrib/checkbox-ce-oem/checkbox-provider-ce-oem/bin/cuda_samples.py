@@ -45,6 +45,9 @@ import sys
 import tempfile
 
 DEFAULT_TIMEOUT = 300.0
+# cuda-samples' own exit code for "this sample does not apply here"
+# (EXIT_WAIVED in Common/helper_functions.h).
+EXIT_WAIVED = 2
 CLASSIC_DEFAULT_ROOT = "/opt/nvidia/cuda-samples"
 # Layout contract for the Ubuntu Core cuda-samples snap (OEMQA-6850):
 # the snap must expose the prebuilt tree at <snap>/cuda-samples.
@@ -572,7 +575,19 @@ def cmd_run(args):
         except OSError as exc:
             raise SystemExit("Cannot execute {}: {}".format(command[0], exc))
         try:
-            return proc.wait(timeout=timeout)
+            code = proc.wait(timeout=timeout)
+            if code == EXIT_WAIVED:
+                # The sample decided it does not apply to this device
+                # (for example a multi-GPU sample on one GPU). That is
+                # not a failure and needs no per-device exclude entry.
+                print(
+                    "{}/{} waived itself (exit code {}): not applicable "
+                    "on this device, counted as passed".format(
+                        args.category, args.name, EXIT_WAIVED
+                    )
+                )
+                return 0
+            return code
         except subprocess.TimeoutExpired:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)

@@ -97,14 +97,24 @@ CUDA_SAMPLES_EXCLUDE_FILE = exclude_jobs.jetson.json
 # CUDA_SAMPLES_EXCLUDE_FILE = /path/to/project-excludes.json
 ```
 
-The shipped default (`exclude_jobs.json`) contains only universal
-excludes: multi-GPU/P2P samples, EGL/GLES samples that hang on
-headless systems, and tools that are not self-contained tests.
-`exclude_jobs.jetson.json` adds the Jetson-specific exclusions from
-NVIDIA's Jetson reference runner (`run-cuda-samples.py`): the cuDLA
-samples and the per-CUDA-release excludes — those fail on Jetson/L4T
-but the per-release ones run fine on other NVIDIA platforms, so
-Jetson projects must select that list in their launcher.
+The rule for the shipped lists: exclude as little as possible.
+
+- `exclude_jobs.json` (the default, for an image with a display
+  server) excludes no real test. Its one entry is `ptxgen`, a tool
+  that needs an input file and is not a self-contained test.
+- `exclude_jobs.no-gui.json` is for a headless image (no X, Xwayland
+  or Wayland): the default plus the EGL/GLES samples, which always
+  fail without a display server. A headless project selects it in
+  its launcher. Ideally this is the only list a project needs.
+- A platform list such as `exclude_jobs.jetson.json` is an escape
+  path, not a normal tool: an entry belongs there only when the
+  sample always fails on that platform, a bug is filed, and
+  engineering has said it will not be fixed. Put the bug link in the
+  `reason`.
+
+Multi-GPU samples are in no list. On a single-GPU device such a
+sample waives itself (cuda-samples exit code 2); the job then passes
+and its output says the sample waived itself.
 
 ### Starting from a shipped list: `include`
 
@@ -134,8 +144,9 @@ The rules are strict so the effective list is always easy to trace:
   *different* categories is fine — those are two different samples.
 
 `exclude_jobs.jetson.json` itself uses this: it holds only the
-Jetson-specific entries plus `"include": "exclude_jobs.json"`.  Every exclude entry needs a reviewed reason;
-do not add entries for failures that have not been diagnosed.
+Jetson-specific entries plus `"include": "exclude_jobs.no-gui.json"`.
+Every exclude entry needs a reviewed reason; do not add entries for
+failures that have not been diagnosed.
 
 ## Rootless
 

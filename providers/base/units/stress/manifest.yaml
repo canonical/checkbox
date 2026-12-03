@@ -8,6 +8,6 @@ hidden-reason: |
   test plan for odm, we will use this manifest entry.
 ---
 unit: manifest entry
-id: allow_pathological_stress_tests
+id: allow_pathological_stressors
 name: Allow stress-ng tests that require the --pathological flag
 value-type: bool

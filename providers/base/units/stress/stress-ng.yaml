@@ -34,8 +34,7 @@ before:
 imports:
   - from com.canonical.plainbox import manifest
 requires:
-  - (stress_ng_stressors.stressor == "{stressor}" and stress_ng_stressors.unsupported == "False")
-  - (stress_ng_stressors.stressor == "{stressor}" and stress_ng_stressors.pathological == "False") or manifest.allow_pathological_stress_tests == "True"
+  - stress_ng_stressors.stressor == "{stressor}" and stress_ng_stressors.unsupported == "False" and manifest.allow_pathological_stressors == "True"
 plugin: shell
 estimated_duration: "30.0"
 environ:
@@ -77,8 +76,7 @@ before:
 imports:
   - from com.canonical.plainbox import manifest
 requires:
-  - (stress_ng_stressors.stressor == "{stressor}" and stress_ng_stressors.unsupported == "False")
-  - (stress_ng_stressors.stressor == "{stressor}" and stress_ng_stressors.pathological == "False") or manifest.allow_pathological_stress_tests == "True"
+  - stress_ng_stressors.stressor == "{stressor}" and stress_ng_stressors.unsupported == "False" and manifest.allow_pathological_stressors == "True"
 plugin: shell
 user: root
 estimated_duration: "30.0"

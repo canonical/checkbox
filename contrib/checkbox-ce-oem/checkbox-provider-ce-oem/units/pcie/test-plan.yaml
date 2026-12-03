@@ -1,0 +1,34 @@
+id: ce-oem-pcie-full
+unit: test plan
+name: PCIe tests
+description: Full PCIe tests for devices
+include: []
+nested_part:
+  - ce-oem-pcie-automated
+  - after-suspend-ce-oem-pcie-automated
+---
+id: ce-oem-pcie-automated
+unit: test plan
+name: PCIe automated tests
+description: Automated PCIe link, AER and expected device tests
+bootstrap_include:
+  - ce-oem-pcie/link-list
+  - ce-oem-pcie/expected-device-list
+include:
+  - ce-oem-pcie/check-link-list-resource
+  - ce-oem-pcie/check-expected-device-list-resource
+  - ce-oem-pcie/expected-device-[0-9a-f_]+
+  - ce-oem-pcie/link-speed-width-[0-9a-f_]+
+  - ce-oem-pcie/aer-errors
+---
+id: after-suspend-ce-oem-pcie-automated
+unit: test plan
+name: After suspend PCIe automated tests
+description: Automated after suspend PCIe link, AER and expected device tests
+bootstrap_include:
+  - ce-oem-pcie/link-list
+  - ce-oem-pcie/expected-device-list
+include:
+  - after-suspend-ce-oem-pcie/expected-device-[0-9a-f_]+
+  - after-suspend-ce-oem-pcie/link-speed-width-[0-9a-f_]+
+  - after-suspend-ce-oem-pcie/aer-errors

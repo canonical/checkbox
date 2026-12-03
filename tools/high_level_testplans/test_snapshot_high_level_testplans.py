@@ -1,6 +1,10 @@
+import io
 import json
+import os
+import tempfile
 import unittest
-from unittest.mock import patch
+from contextlib import redirect_stdout
+from unittest.mock import Mock, patch
 
 import snapshot_high_level_testplans as shlt
 
@@ -15,6 +19,23 @@ class Normalize(unittest.TestCase):
         a = [{"id": "a", "command": "true"}]
         b = [{"id": "a", "command": "false"}]
         self.assertNotEqual(shlt.normalize(a), shlt.normalize(b))
+
+
+class Main(unittest.TestCase):
+    @patch("snapshot_high_level_testplans.subprocess.run")
+    def test_writes_normalized_snapshot(self, mock_run):
+        plan = "com.canonical.certification::sru"
+        mock_run.side_effect = [
+            Mock(stdout=json.dumps([{"unit": "test plan", "name": plan}])),
+            Mock(stdout=json.dumps([{"id": "b"}, {"id": "a"}])),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            output = os.path.join(tmp, "snapshot.json")
+            with redirect_stdout(io.StringIO()):
+                shlt.main([output])
+            with open(output) as fp:
+                snapshot = json.load(fp)
+        self.assertEqual(snapshot, {plan: [{"id": "a"}, {"id": "b"}]})
 
 
 class ListTestplans(unittest.TestCase):

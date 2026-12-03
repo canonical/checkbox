@@ -63,14 +63,14 @@ jobs:
           # the checkout of origin/main removes or replaces the script, so
           # run both snapshots from a copy outside of the repository
           SNAPSHOT_SCRIPT="$RUNNER_TEMP/snapshot_high_level_testplans.py"
-          cp tools/snapshot_high_level_testplans.py "$SNAPSHOT_SCRIPT"
+          cp tools/high_level_testplans/snapshot_high_level_testplans.py "$SNAPSHOT_SCRIPT"
           # we are on current branch/commit
           python3 "$SNAPSHOT_SCRIPT" this_branch.json
           git checkout origin/main
           python3 "$SNAPSHOT_SCRIPT" main.json
           # back to PR branch
           git checkout -
-          python3 tools/compare_high_level_testplans.py this_branch.json main.json
+          python3 tools/high_level_testplans/compare_high_level_testplans.py this_branch.json main.json
 
   check_missing_manifests:
     runs-on: ubuntu-latest

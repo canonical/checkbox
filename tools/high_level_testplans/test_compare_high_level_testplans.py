@@ -4,6 +4,7 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stdout
+from unittest.mock import patch
 
 import compare_high_level_testplans as chlt
 
@@ -56,3 +57,19 @@ class Compare(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("  ## WARNING: This modifies " + DESKTOP, out)
         self.assertNotIn("  ## WARNING: This modifies " + SRU, out)
+
+
+class Main(unittest.TestCase):
+    def test_reads_pr_body_from_environment(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            branch = os.path.join(tmp, "branch.json")
+            main = os.path.join(tmp, "main.json")
+            for path, content in ((branch, [2]), (main, [1])):
+                with open(path, "w") as fp:
+                    json.dump({DESKTOP: content}, fp)
+            body = "## WARNING: This modifies " + DESKTOP
+            with redirect_stdout(io.StringIO()):
+                with patch.dict(os.environ, {"PR_BODY": body}):
+                    self.assertEqual(chlt.main([branch, main]), 0)
+                with patch.dict(os.environ, {}, clear=True):
+                    self.assertEqual(chlt.main([branch, main]), 1)

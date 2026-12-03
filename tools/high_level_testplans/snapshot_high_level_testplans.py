@@ -10,15 +10,12 @@ output is meant to be given to compare_high_level_testplans.py.
 
 import argparse
 import json
-import os
 import subprocess
 import sys
-from concurrent.futures import ThreadPoolExecutor
 
 NAMESPACE = "com.canonical.certification::"
 WATCHED_EXACT = {NAMESPACE + "sru", NAMESPACE + "sru-server"}
 WATCHED_PREFIX = NAMESPACE + "client-cert"
-MAX_WORKERS = 8
 
 
 def is_watched(testplan_id: str) -> bool:
@@ -62,12 +59,17 @@ def normalize(data):
 
 
 def expand_testplan(testplan_id: str):
-    out = subprocess.run(
-        ["checkbox-cli", "expand", "-f", "json", testplan_id],
-        capture_output=True,
-        text=True,
-        check=True,
-    ).stdout
+    try:
+        out = subprocess.run(
+            ["checkbox-cli", "expand", "-f", "json", testplan_id],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(
+            "Failed to expand {}:\n{}".format(testplan_id, exc.stderr)
+        ) from exc
     return normalize(json.loads(out))
 
 
@@ -76,13 +78,7 @@ def main(args):
     parser.add_argument("output", help="Path of the json file to write.")
     args = parser.parse_args(args)
     testplan_ids = list_high_level_testplans()
-    # each expansion is a separate checkbox-cli process taking ~1.5s, so
-    # expanding the ~120 plans one by one would take minutes
-    # so use a ThreadPoolExecutor
-    # os.cpu_count() may report the host's cores, not the CI limits, so cap it
-    workers = min(os.cpu_count() or 1, MAX_WORKERS)
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        expanded = list(pool.map(expand_testplan, testplan_ids))
+    expanded = [expand_testplan(testplan) for testplan in testplan_ids]
     with open(args.output, "w") as fp:
         json.dump(dict(zip(testplan_ids, expanded)), fp, sort_keys=True)
     print("Expanded {} test plans".format(len(testplan_ids)))

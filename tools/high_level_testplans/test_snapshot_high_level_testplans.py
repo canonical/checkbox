@@ -1,6 +1,7 @@
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest
 from contextlib import redirect_stdout
@@ -36,6 +37,16 @@ class Main(unittest.TestCase):
             with open(output) as fp:
                 snapshot = json.load(fp)
         self.assertEqual(snapshot, {plan: [{"id": "a"}, {"id": "b"}]})
+
+    @patch("snapshot_high_level_testplans.subprocess.run")
+    def test_expand_failure_reports_stderr(self, mock_run):
+        mock_run.side_effect = subprocess.CalledProcessError(
+            1, "checkbox-cli", stderr="FileExistsError: boom"
+        )
+        with self.assertRaisesRegex(
+            RuntimeError, r"(?s)plan-x.*FileExistsError"
+        ):
+            shlt.expand_testplan("plan-x")
 
 
 class ListTestplans(unittest.TestCase):

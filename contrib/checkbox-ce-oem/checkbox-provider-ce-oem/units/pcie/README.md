@@ -13,8 +13,8 @@ only. It does not use `lspci`.
 
 | Job id | What it tests and the pass rule | Manifest | Variable | Runs as |
 |---|---|---|---|---|
-| `ce-oem-pcie/link-list` | Resource job. One record for each PCIe link that can be measured. | - | - | root |
-| `ce-oem-pcie/check-link-list-resource` | Runs the link resource command. Fails when the command fails or finds no measurable link. | `has_pcie` | - | root |
+| `ce-oem-pcie/link-list` | Resource job. One record for each PCIe link, except a link with current width 0. | - | - | root |
+| `ce-oem-pcie/check-link-list-resource` | Runs the link resource command. Fails when the command fails or lists no link. | `has_pcie` | - | root |
 | `ce-oem-pcie/link-speed-width-BDF_ID` | One job for each link. Passes when the same device (same vendor:device ID) is still at the address, and the current speed and width are equal to or more than the expected values. | `has_pcie` | `PCIE_EXPECTED_DEVICES` (optional) | root |
 | `ce-oem-pcie/expected-device-list` | Resource job. One record for each entry in `PCIE_EXPECTED_DEVICES`. | - | `PCIE_EXPECTED_DEVICES` | normal user |
 | `ce-oem-pcie/check-expected-device-list-resource` | Runs the expected device resource command. Fails when the variable is malformed. Passes when the variable is empty. | `has_pcie` | `PCIE_EXPECTED_DEVICES` | normal user |
@@ -42,9 +42,10 @@ The two automated plans are in `ce-oem-automated` and
 
 A link has two ends:
 
-- The upper end is a root port or a switch downstream port.
+- The upper end is a root port, a switch downstream port or a
+  PCI/PCI-X to PCIe bridge.
 - The lower end is an endpoint, a legacy endpoint, a switch upstream
-  port or a PCIe-to-PCI bridge.
+  port or a PCIe to PCI/PCI-X bridge.
 
 The script reads the port type of each device from its PCI
 configuration space (the `config` file in sysfs). Only root can read
@@ -59,15 +60,24 @@ These devices are not links and get no job:
   downstream ports.
 - A link with current width 0. It has no link partner.
 
-A multi-function device has one link. The script makes one record for
-it, from the lowest function.
+An upper end has only one link. When more than one device is below the
+same upper end (for example the functions of a multi-function device),
+the script makes one record, from the device with the lowest address.
+
+The `link-list` resource job lists every link that it finds. It leaves
+out only a link with current width 0. When the job cannot read a link
+value, it lists the link, and the link job then reports the fault.
 
 When a device is in runtime suspend (`power/runtime_status` is
-`suspended`), its link values are not valid. The script then writes
-`on` to `power/control`, waits up to 5 seconds for `active`, reads the
-values, and then writes back the old `power/control` value. Only the
-link and expected device jobs do this. The `link-list` resource job
-lists a suspended device, but it does not wake it.
+`suspended`, `suspending` or `resuming`), its link values are not valid.
+Thus the link and expected device jobs hold the device on while they
+read its link. When `power/control` is not `on`, they write `on`, wait
+up to 5 seconds while the device is in one of these states, read the
+values, and then write back the old `power/control` value. The
+`link-list` resource job does not change the power control setting. It
+lists a device in runtime suspend without reading its link values. But
+the kernel can resume a device in D3cold to read its configuration
+space.
 
 ### Expected speed and width
 
@@ -234,7 +244,7 @@ suspend. To clear the counters, reboot the device.
 |---|---|---|
 | `the link is slower or narrower than expected` | The current speed or width is less than the expected value. | Check that the card is fully in the slot, and check the cable. If the slot on this board is wired with fewer lanes than the port reports, add an entry with the correct SPEED:WIDTH for the device to `PCIE_EXPECTED_DEVICES`. |
 | `cannot read the PCI capabilities of ...: run as root` | The script did not run as root. Without root, the kernel gives only the first 64 bytes of the PCI configuration space. | Run the job as root. The link and expected device jobs set `user: root`. To run the script by hand, use `sudo`. |
-| `no measurable PCIe link was found, but the has_pcie manifest entry says that the platform has PCIe` | `has_pcie` is `true`, but no link can be measured. | Make sure that the PCIe devices are connected. Read the `Note:` lines of the job, which tell why a device is not listed. If the platform has no PCIe devices, set `has_pcie` to `false`. |
+| `no PCIe link with a link partner was found, but the has_pcie manifest entry says that the platform has PCIe` | `has_pcie` is `true`, but no link was found, or all links have current width 0. | Make sure that the PCIe devices are connected. Read the `Note:` lines of the job, which tell which link is down. If the platform has no PCIe devices, set `has_pcie` to `false`. |
 | `no PCI device has AER counters` | The kernel or the PCIe controller does not report AER errors. | Set `has_pcie_aer` to `false`. |
 | `device fatal errors`, `device non-fatal errors`, `root port fatal errors`, `root port non-fatal errors` | A device or a root port reported AER errors after boot. | Read `dmesg` for lines with `AER:`. After a known event, reboot to clear the counters, and run the test again. |
 | `... is not on the PCI bus` | The device is not in sysfs. For example, it did not come back after suspend. | Read `dmesg` and report a bug. |
@@ -250,8 +260,9 @@ suspend. To clear the counters, reboot the device.
   slot the device is in.
 - An address key accepts any device at that address. Only the link job
   also checks the vendor:device ID at the address.
-- For a multi-function device, the link job uses the lowest function. An
-  address entry for a different function is not used by a link job.
+- When more than one device is below the same upper end, the link job
+  uses the device with the lowest address. An address entry for a
+  different device below that upper end is not used by a link job.
 - The computed expected value is the lower maximum of the two link ends.
   A slot that is wired with fewer lanes than the port reports fails,
   until you add an entry for the device.

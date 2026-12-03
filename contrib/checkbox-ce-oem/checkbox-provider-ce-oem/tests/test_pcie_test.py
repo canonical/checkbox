@@ -9,6 +9,7 @@ import pcie_test
 
 GEN3_X4 = ("8.0 GT/s PCIe", "4", "8.0 GT/s PCIe", "4")
 ROOT_PORT, UPSTREAM, DOWNSTREAM, ENDPOINT, RC_ENDPOINT = 4, 5, 6, 0, 9
+PCIE_BRIDGE = 8  # PCI/PCI-X to PCIe bridge
 PORT = "pci0000:00/0000:00:1c.0"
 DEV = PORT + "/0000:01:00.0"
 ZERO_AER = {
@@ -225,7 +226,7 @@ class TestLinkResource(PcieTestCase):
         self.add(PORT, GEN3_X4, ROOT_PORT)
         code, out = self.resource("--require-link")
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: no measurable PCIe link was found", out)
+        self.assertIn("FAIL: no PCIe link with a link partner was found", out)
         self.add(DEV, GEN3_X4, ENDPOINT)
         self.assertEqual(self.resource("--require-link")[0], 0)
 
@@ -234,7 +235,7 @@ class TestLinkResource(PcieTestCase):
         self.assertEqual(self.resource(), (0, ""))
         code, out = self.resource("--require-link")
         self.assertEqual(code, 1)
-        self.assertIn("FAIL: no measurable PCIe link was found", out)
+        self.assertIn("FAIL: no PCIe link with a link partner was found", out)
         code, out = self.run_main("aer-check")
         self.assertEqual(code, 1)
         self.assertIn("FAIL: no PCI device has AER counters", out)
@@ -257,11 +258,12 @@ class TestLinkResource(PcieTestCase):
         self.assertEqual((code, out.getvalue()), (0, ""))
         self.assertIn("0000:01:00.0 is not listed: the link", err.getvalue())
 
-    def test_values_not_valid_are_skipped(self):
+    def test_values_not_valid_are_listed_and_fail_the_check(self):
         for dev_link in (
             ("8.0 GT/s PCIe", "4", "Unknown", "4"),
             ("Unknown", "4", "8.0 GT/s PCIe", "4"),
             ("8.0 GT/s PCIe", "3", "8.0 GT/s PCIe", "4"),
+            ("8.0 GT/s PCIe", "abc", "8.0 GT/s PCIe", "4"),
             ("8.0 GT/s PCIe", "4", "8.0 GT/s PCIe", "255"),
             ("8.0 GT/s PCIe", "4", "8.0 GT/s PCIe", "0"),
             ("0 GT/s PCIe", "4", "8.0 GT/s PCIe", "4"),
@@ -269,12 +271,20 @@ class TestLinkResource(PcieTestCase):
             with self.subTest(dev_link=dev_link):
                 self.setUp()
                 self.add_link(dev_link=dev_link)
-                self.assertEqual(self.resource(), (0, ""))
+                self.assertIn("bdf: 0000:01:00.0\n", self.resource()[1])
+                code, out = self.check()
+                self.assertEqual(code, 1)
+                self.assertIn("FAIL: cannot measure the link", out)
 
-    def test_unreadable_link_file_is_skipped(self):
-        real = self.add_link()
-        os.remove(os.path.join(real, "max_link_width"))
-        self.assertEqual(self.resource(), (0, ""))
+    def test_unreadable_link_files_are_listed_and_fail_the_check(self):
+        for name in ("current_link_width", "max_link_width"):
+            with self.subTest(name=name):
+                self.setUp()
+                os.remove(os.path.join(self.add_link(), name))
+                self.assertIn("bdf: 0000:01:00.0\n", self.resource()[1])
+                code, out = self.check()
+                self.assertEqual(code, 1)
+                self.assertIn("FAIL: [Errno 2]", out)
 
     def test_multi_function_device_is_one_link(self):
         self.add_link()
@@ -282,6 +292,19 @@ class TestLinkResource(PcieTestCase):
         code, out = self.resource()
         self.assertEqual(out.count("bdf: "), 1)
         self.assertIn("bdf: 0000:01:00.0\n", out)
+
+    def test_one_link_per_parent_port(self):
+        # ARI: functions above 7 show as other device numbers
+        self.add_link()
+        self.add(PORT + "/0000:01:01.0", GEN3_X4, ENDPOINT)
+        code, out = self.resource()
+        self.assertEqual(out.count("bdf: "), 1)
+        self.assertIn("bdf: 0000:01:00.0\n", out)
+
+    def test_pci_to_pcie_bridge_is_an_upper_end(self):
+        self.add(PORT, GEN3_X4, PCIE_BRIDGE)
+        self.add(DEV, GEN3_X4, ENDPOINT)
+        self.assertIn("parent: 0000:00:1c.0\n", self.resource()[1])
 
     def test_virtual_function_is_not_a_link(self):
         self.add_link()
@@ -354,11 +377,50 @@ class TestRuntimeSuspend(PcieTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(read(self.control), "auto")
 
-    def test_resource_lists_device_without_wake(self):
+    def test_resource_lists_device_without_reading(self):
+        # width 0 of a suspended device is not valid: it is not read
+        write(os.path.join(self.real, "current_link_width"), "0")
         with mock.patch("pcie_test.write_attr") as write_attr:
             self.assertIn("bdf: 0000:01:00.0", self.resource()[1])
         write_attr.assert_not_called()
         self.assertEqual(read(self.status), "suspended")
+
+    def test_suspending_is_waited_for(self):
+        write(self.status, "suspending")
+        with mock.patch(
+            "pcie_test.time.sleep", side_effect=self.wake
+        ) as sleep:
+            code, out = self.check()
+        self.assertEqual(code, 0)
+        sleep.assert_called_once_with(0.1)
+        self.assertEqual(read(self.control), "auto")
+
+    def test_other_status_is_read_without_wait(self):
+        for status in ("unsupported", "error", None):
+            with self.subTest(status=status):
+                if status is None:
+                    os.remove(self.status)
+                else:
+                    write(self.status, status)
+                with mock.patch("pcie_test.time.sleep") as sleep:
+                    code, out = self.check()
+                self.assertEqual(code, 0)
+                sleep.assert_not_called()
+                self.assertEqual(read(self.control), "auto")
+
+    def test_control_already_on_is_not_written(self):
+        write(self.control, "on")
+        write(self.status, "active")
+        with mock.patch("pcie_test.write_attr") as write_attr:
+            self.assertEqual(self.check()[0], 0)
+        write(self.status, "suspended")
+        with mock.patch("pcie_test.write_attr") as write_attr, mock.patch(
+            "pcie_test.time.sleep"
+        ), mock.patch("pcie_test.time.monotonic", side_effect=[0, 0, 10]):
+            code, out = self.check()
+        self.assertEqual(code, 1)
+        self.assertIn("did not leave runtime suspend", out)
+        write_attr.assert_not_called()
 
     def test_restored_when_wake_times_out(self):
         with mock.patch("pcie_test.time.sleep"), mock.patch(
@@ -638,10 +700,8 @@ class TestExpectedDevices(PcieTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(
             out,
-            "key: abcd:5678\nkey_id: abcd_5678\ncount: 2\n"
-            "speed: 8.0\nwidth: 1\n\n"
-            "key: 0000:01:00.0\nkey_id: 0000_01_00_0\ncount: 1\n"
-            "speed: \nwidth: \n\n",
+            "key: abcd:5678\nkey_id: abcd_5678\ncount: 2\n\n"
+            "key: 0000:01:00.0\nkey_id: 0000_01_00_0\ncount: 1\n\n",
         )
 
     def test_resource_empty_variable(self):
@@ -726,7 +786,29 @@ class TestExpectedDevices(PcieTestCase):
         self.add_link(dev_link=("8.0 GT/s PCIe", "0", "8.0 GT/s PCIe", "4"))
         code, out = self.expected_check("4321:1234", "4321:1234=2.5:1")
         self.assertEqual(code, 1)
-        self.assertIn("0000:01:00.0: the link of 0000:01:00.0 is down", out)
+        self.assertIn(
+            "0000:01:00.0: not measured: the link of 0000:01:00.0 is down",
+            out,
+        )
+
+    def test_unreadable_device_does_not_fail_a_met_count(self):
+        self.add_link(vendor="0xabcd", device="0x5678")
+        self.add("pci0000:00/0000:00:1d.0", GEN3_X4, ROOT_PORT)
+        real = self.add(
+            "pci0000:00/0000:00:1d.0/0000:02:00.0",
+            GEN3_X4,
+            ENDPOINT,
+            vendor="0xabcd",
+            device="0x5678",
+        )
+        os.remove(os.path.join(real, "max_link_speed"))
+        code, out = self.expected_check("abcd:5678", "abcd:5678=8.0:4")
+        self.assertEqual(code, 0)
+        self.assertIn("0000:02:00.0: not measured: [Errno 2]", out)
+        self.assertIn("Met:      1 (0000:01:00.0)", out)
+        code, out = self.expected_check("abcd:5678", "abcd:5678x2=8.0:4")
+        self.assertEqual(code, 1)
+        self.assertIn("FAIL: fewer devices than expected", out)
 
 
 class TestMain(PcieTestCase):

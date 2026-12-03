@@ -28,11 +28,14 @@ LINK_FILES = (
     "max_link_width",
 )
 # PCI Express device/port types, PCI_EXP_TYPE_* in linux/pci_regs.h:
-# root port and switch downstream port face down a link; endpoint,
-# legacy endpoint, switch upstream port and PCIe-to-PCI bridge face up.
-DOWNSTREAM_PORTS = (4, 6)
+# root port, switch downstream port and PCI/PCI-X to PCIe bridge face
+# down a link; endpoint, legacy endpoint, switch upstream port and
+# PCIe to PCI/PCI-X bridge face up.
+DOWNSTREAM_PORTS = (4, 6, 8)
 UPSTREAM_FUNCTIONS = (0, 1, 5, 7)
 WAKE_TIMEOUT = 5
+# power/runtime_status values in which the link values are not valid
+BUSY_STATES = ("suspended", "suspending", "resuming")
 AER_FILES = (
     ("device", "fatal", "aer_dev_fatal", "TOTAL_ERR_FATAL"),
     ("device", "non-fatal", "aer_dev_nonfatal", "TOTAL_ERR_NONFATAL"),
@@ -243,28 +246,29 @@ def read_link(sysfs_root, bdf, parent):
     return link
 
 
-def is_suspended(sysfs_root, bdf):
-    """Return True when bdf is runtime suspended."""
+def runtime_status(sysfs_root, bdf):
+    """Return the power/runtime_status of bdf, "" when there is none."""
     status = os.path.join(sysfs_root, bdf, "power", "runtime_status")
-    return (
-        os.path.exists(status)
-        and read_attr(sysfs_root, bdf, "power/runtime_status") == "suspended"
-    )
+    if not os.path.exists(status):
+        return ""
+    return read_attr(sysfs_root, bdf, "power/runtime_status")
 
 
 def measure_link(sysfs_root, bdf, parent):
-    """Read the link of bdf; wake bdf first when it is runtime suspended.
+    """Read the link of bdf while power/control holds bdf on.
 
-    The link values of a runtime-suspended device are not valid. The
-    previous power/control value is always restored.
+    The link values of a device in runtime suspend are not valid. When
+    power/control is not "on", write "on", wait while the device is in
+    a BUSY_STATES status, read, then write back the old value.
     """
-    if not is_suspended(sysfs_root, bdf):
+    if not os.path.exists(os.path.join(sysfs_root, bdf, "power", "control")):
         return read_link(sysfs_root, bdf, parent)
     previous = read_attr(sysfs_root, bdf, "power/control")
     try:
-        write_attr(sysfs_root, bdf, "power/control", "on")
+        if previous != "on":
+            write_attr(sysfs_root, bdf, "power/control", "on")
         deadline = time.monotonic() + WAKE_TIMEOUT
-        while read_attr(sysfs_root, bdf, "power/runtime_status") != "active":
+        while runtime_status(sysfs_root, bdf) in BUSY_STATES:
             if time.monotonic() > deadline:
                 raise Unmeasurable(
                     "cannot measure the link of {}: it did not leave "
@@ -273,7 +277,22 @@ def measure_link(sysfs_root, bdf, parent):
             time.sleep(0.1)
         return read_link(sysfs_root, bdf, parent)
     finally:
-        write_attr(sysfs_root, bdf, "power/control", previous)
+        if previous != "on":
+            write_attr(sysfs_root, bdf, "power/control", previous)
+
+
+def link_is_down(sysfs_root, bdf):
+    """Return True only when bdf reports current link width 0.
+
+    A device in runtime suspend is not read, because its values are not
+    valid. Any other fault returns False, so that link-check reports it.
+    """
+    if runtime_status(sysfs_root, bdf) in BUSY_STATES:
+        return False
+    try:
+        return read_attr(sysfs_root, bdf, "current_link_width") == "0"
+    except OSError:
+        return False
 
 
 def link_expectation(entries, bdf, device_id, link):
@@ -302,19 +321,17 @@ def run_link_resource(args):
     found = 0
     for bdf in list_devices(args.sysfs_root):
         parent = link_parent(args.sysfs_root, bdf)
-        # All functions of a multi-function device share one link
-        slot = bdf.rsplit(".", 1)[0]
-        if parent is None or slot in seen:
+        # A downstream port has one link: list the lowest address below it
+        if parent is None or parent in seen:
             continue
-        seen.add(slot)
-        try:
-            # A suspended device is listed without a wake: the resource
-            # job must not change power states. link-check measures it.
-            if not is_suspended(args.sysfs_root, bdf):
-                read_link(args.sysfs_root, bdf, parent)
-        except (Unmeasurable, OSError) as exc:
+        seen.add(parent)
+        # This job does not change power/control. Only width 0 (no link
+        # partner) is left out; link-check reports all other faults.
+        if link_is_down(args.sysfs_root, bdf):
             print(
-                "Note: {} is not listed: {}".format(bdf, exc), file=sys.stderr
+                "Note: {} is not listed: the link is down (current width "
+                "0)".format(bdf),
+                file=sys.stderr,
             )
             continue
         vendor_id, device_id = read_device_id(args.sysfs_root, bdf).split(":")
@@ -327,8 +344,8 @@ def run_link_resource(args):
         found += 1
     if args.require_link and not found:
         raise PcieError(
-            "no measurable PCIe link was found, but the has_pcie manifest "
-            "entry says that the platform has PCIe"
+            "no PCIe link with a link partner was found, but the has_pcie "
+            "manifest entry says that the platform has PCIe"
         )
     return 0
 
@@ -443,22 +460,20 @@ def run_expected_resource(args):
         print("key: {}".format(entry.key))
         print("key_id: {}".format(to_id(entry.key)))
         print("count: {}".format(entry.count))
-        print("speed: {}".format("" if entry.speed is None else entry.speed))
-        print("width: {}".format("" if entry.width is None else entry.width))
         print()
     return 0
 
 
 def link_meets(sysfs_root, bdf, entry):
     """Print the link of bdf; return True when it meets the entry."""
-    parent = link_parent(sysfs_root, bdf)
-    if parent is None:
-        print("{}: not the lower end of a PCIe link".format(bdf))
-        return False
     try:
+        parent = link_parent(sysfs_root, bdf)
+        if parent is None:
+            print("{}: not the lower end of a PCIe link".format(bdf))
+            return False
         link = measure_link(sysfs_root, bdf, parent)
-    except Unmeasurable as exc:
-        print("{}: {}".format(bdf, exc))
+    except (Unmeasurable, OSError) as exc:
+        print("{}: not measured: {}".format(bdf, exc))
         return False
     print("{}: current {}".format(bdf, format_link(link.speed, link.width)))
     return link.speed >= entry.speed and link.width >= entry.width
@@ -506,8 +521,7 @@ def parse_args(argv=None):
         default=SYSFS_ROOT,
         help="directory of the PCI devices (default: %(default)s)",
     )
-    subparsers = parser.add_subparsers(dest="command")
-    subparsers.required = True
+    subparsers = parser.add_subparsers(dest="command", required=True)
 
     sub = subparsers.add_parser(
         "link-resource", help="print one resource record per PCIe link"
@@ -515,7 +529,7 @@ def parse_args(argv=None):
     sub.add_argument(
         "--require-link",
         action="store_true",
-        help="fail when no measurable link is found",
+        help="fail when no link is listed",
     )
     sub.set_defaults(func=run_link_resource)
 

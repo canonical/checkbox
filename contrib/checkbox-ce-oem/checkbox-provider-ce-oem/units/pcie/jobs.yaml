@@ -2,9 +2,11 @@ id: ce-oem-pcie/link-list
 category_id: pcie
 summary: Generate resource records for PCIe links
 purpose: |
-  Generate one resource record for each PCIe link that can be measured.
-  A link is a root port or switch downstream port with an endpoint,
-  switch upstream port or PCIe-to-PCI bridge below it.
+  Generate one resource record for each PCIe link, except a link with
+  current width 0. A link is a root port, switch downstream port or
+  PCI/PCI-X to PCIe bridge with an endpoint, switch upstream port or
+  PCIe to PCI/PCI-X bridge below it. This job does not change the power
+  control setting of a device.
 plugin: resource
 user: root
 estimated_duration: 2
@@ -15,7 +17,7 @@ category_id: pcie
 summary: Check PCIe link resource generation
 purpose: |
   Run the PCIe link resource command directly, so that an error in it
-  shows as a failed job. Fail when no PCIe link can be measured.
+  shows as a failed job. Fail when no PCIe link is found.
 plugin: shell
 user: root
 estimated_duration: 2

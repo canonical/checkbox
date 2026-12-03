@@ -274,7 +274,7 @@ def load_excludes():
     and can be overridden (e.g. per project) via
     CUDA_SAMPLES_EXCLUDE_FILE — either an absolute path, or the bare
     name of a list shipped in the provider data dir (e.g.
-    exclude_jobs.jetson.json).  An explicitly configured file must
+    exclude_jobs.no-gui.json).  An explicitly configured file must
     exist; a missing default just means no excludes.  A file may pull
     in one shipped base list via its 'include' key.
     """

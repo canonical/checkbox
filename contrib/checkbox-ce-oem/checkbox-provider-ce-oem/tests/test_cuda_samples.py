@@ -290,23 +290,8 @@ class ExcludeTests(unittest.TestCase):
         self.assertIn("ptxgen", names)
         self.assertNotIn("simpleCUFFT_MGPU", names)
 
-    def test_shipped_jetson_list_via_bare_name(self):
-        data_dir = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "data",
-        )
-        env = {
-            "PLAINBOX_PROVIDER_DATA": data_dir,
-            "CUDA_SAMPLES_EXCLUDE_FILE": "exclude_jobs.jetson.json",
-        }
-        with patch.dict(os.environ, env, clear=True):
-            excludes = cuda_samples.load_excludes()
-        names = [entry["name"] for entry in excludes]
-        self.assertIn("matrixMul_nvrtc", names)
-        self.assertIn("simpleGLES", names)
-
     def test_bare_name_without_provider_data_raises(self):
-        env = {"CUDA_SAMPLES_EXCLUDE_FILE": "exclude_jobs.jetson.json"}
+        env = {"CUDA_SAMPLES_EXCLUDE_FILE": "exclude_jobs.no-gui.json"}
         with patch.dict(os.environ, env, clear=True):
             with self.assertRaises(SystemExit):
                 cuda_samples.load_excludes()
@@ -449,18 +434,6 @@ class ExcludeTests(unittest.TestCase):
             with self.assertRaises(SystemExit) as ctx:
                 self._load_from(tmp, "project.json")
         self.assertIn("unknown top-level keys", str(ctx.exception))
-
-    def test_shipped_jetson_list_uses_include(self):
-        data_dir = os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-            "data",
-        )
-        with open(
-            os.path.join(data_dir, "cuda", "exclude_jobs.jetson.json")
-        ) as stream:
-            self.assertEqual(
-                json.load(stream).get("include"), "exclude_jobs.no-gui.json"
-            )
 
     @patch("cuda_samples.subprocess.Popen")
     def test_run_exit_2_without_waive_message_fails(self, popen):

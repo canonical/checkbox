@@ -232,6 +232,6 @@ id: ce-oem-cuda-automated (all optional)
 CUDA_SAMPLES_PATH={prebuilt cuda-samples tree}  (default /opt/nvidia/cuda-samples, then /snap/*/current/cuda-samples)
 CUDA_SAMPLES_TIMEOUT={seconds}  (per-sample timeout, default 300)
 CUDA_SAMPLES_EXCLUDE_FILE={list name in data/cuda/ | absolute path}  (default exclude_jobs.json)
-e.g. CUDA_SAMPLES_EXCLUDE_FILE=exclude_jobs.jetson.json
+e.g. CUDA_SAMPLES_EXCLUDE_FILE=exclude_jobs.no-gui.json  (headless image)
 See checkbox-provider-ce-oem/units/cuda/README.md
 ```

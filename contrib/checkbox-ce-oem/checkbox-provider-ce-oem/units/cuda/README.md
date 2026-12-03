@@ -92,7 +92,7 @@ name, or ship its own file and point at it by absolute path:
 ```ini
 [environment]
 # a shipped list (resolved in the provider's data/cuda/):
-CUDA_SAMPLES_EXCLUDE_FILE = exclude_jobs.jetson.json
+CUDA_SAMPLES_EXCLUDE_FILE = exclude_jobs.no-gui.json
 # or a project-specific file:
 # CUDA_SAMPLES_EXCLUDE_FILE = /path/to/project-excludes.json
 ```
@@ -106,11 +106,11 @@ The rule for the shipped lists: exclude as little as possible.
   or Wayland): the default plus the EGL/GLES samples, which always
   fail without a display server. A headless project selects it in
   its launcher. Ideally this is the only list a project needs.
-- A platform list such as `exclude_jobs.jetson.json` is an escape
-  path, not a normal tool: an entry belongs there only when the
-  sample always fails on that platform, a bug is filed, and
-  engineering has said it will not be fixed. Put the bug link in the
-  `reason`.
+- No platform list is shipped. A platform list is an escape path,
+  not a normal tool: an entry belongs in one only when the sample
+  always fails on that platform, a bug is filed, and engineering has
+  said it will not be fixed. Put the bug link in the `reason`, and
+  start the list from the no-gui list with `include`.
 
 Multi-GPU samples are in no list. On a single-GPU device such a
 sample waives itself: it prints a waive message ("Waiving ..." or
@@ -146,8 +146,6 @@ The rules are strict so the effective list is always easy to trace:
   covers every category of that name). The same name in two
   *different* categories is fine — those are two different samples.
 
-`exclude_jobs.jetson.json` itself uses this: it holds only the
-Jetson-specific entries plus `"include": "exclude_jobs.no-gui.json"`.
 Every exclude entry needs a reviewed reason; do not add entries for
 failures that have not been diagnosed.
 

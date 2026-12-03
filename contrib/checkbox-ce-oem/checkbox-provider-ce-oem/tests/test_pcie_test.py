@@ -467,12 +467,20 @@ class TestLinkCheck(PcieTestCase):
         self.assertEqual(code, 0)
         self.assertIn("Expected: 8.0 GT/s x2 (computed", out)
 
-    def test_downgraded_speed_fails(self):
+    def test_lower_speed_than_computed_passes_with_note(self):
         self.add_link(dev_link=("2.5 GT/s PCIe", "4", "8.0 GT/s PCIe", "4"))
         code, out = self.check()
-        self.assertEqual(code, 1)
+        self.assertEqual(code, 0)
         self.assertIn("Current:  2.5 GT/s x4", out)
+        self.assertIn("Note: the speed is lower than the computed", out)
+        self.assertIn("PASS", out)
+
+    def test_lower_speed_than_entry_fails(self):
+        self.add_link(dev_link=("2.5 GT/s PCIe", "4", "8.0 GT/s PCIe", "4"))
+        code, out = self.check("4321:1234=8.0:4")
+        self.assertEqual(code, 1)
         self.assertIn("FAIL: the link is slower or narrower", out)
+        self.assertNotIn("Note:", out)
 
     def test_downgraded_width_fails(self):
         self.add_link(dev_link=("8.0 GT/s PCIe", "1", "8.0 GT/s PCIe", "4"))

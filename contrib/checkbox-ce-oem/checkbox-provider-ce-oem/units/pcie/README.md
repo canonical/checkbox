@@ -15,7 +15,7 @@ only. It does not use `lspci`.
 |---|---|---|---|---|
 | `ce-oem-pcie/link-list` | Resource job. One record for each PCIe link, except a link with current width 0. | - | - | root |
 | `ce-oem-pcie/check-link-list-resource` | Runs the link resource command. Fails when the command fails or lists no link. | `has_pcie` | - | root |
-| `ce-oem-pcie/link-speed-width-BDF_ID` | One job for each link. Passes when the same device (same vendor:device ID) is still at the address, and the current speed and width are equal to or more than the expected values. | `has_pcie` | `PCIE_EXPECTED_DEVICES` (optional) | root |
+| `ce-oem-pcie/link-speed-width-BDF_ID` | One job for each link. Passes when the same device (same vendor:device ID) is still at the address, and the link meets the expected value. With an entry, speed and width must meet it. With no entry, only the width must meet the computed value. | `has_pcie` | `PCIE_EXPECTED_DEVICES` (optional) | root |
 | `ce-oem-pcie/expected-device-list` | Resource job. One record for each entry in `PCIE_EXPECTED_DEVICES`. | - | `PCIE_EXPECTED_DEVICES` | normal user |
 | `ce-oem-pcie/check-expected-device-list-resource` | Runs the expected device resource command. Fails when the variable is malformed. Passes when the variable is empty. | `has_pcie` | `PCIE_EXPECTED_DEVICES` | normal user |
 | `ce-oem-pcie/expected-device-KEY_ID` | One job for each entry. Passes when at least COUNT devices match KEY. When the entry has SPEED:WIDTH, at least COUNT of them must also have a link at that speed and width or better. | `has_pcie` | `PCIE_EXPECTED_DEVICES` | root |
@@ -92,9 +92,16 @@ The script finds the expected value in this order:
 
 The job prints the source of the expected value.
 
-The job passes when the current speed is equal to or more than the
-expected speed, and the current width is equal to or more than the
-expected width.
+The pass rule depends on the source:
+
+- Expected value from an entry: the job passes when the current speed
+  and the current width are equal to or more than the entry.
+- Computed value: the job passes when the current width is equal to or
+  more than the computed width. A lower speed does not fail the job.
+  The job prints a note. A device can lower its link speed to save
+  power, for example an idle GPU, and the script cannot tell this from
+  a fault. To fail on speed, add an entry with SPEED:WIDTH for the
+  device.
 
 The job fails when it cannot measure the link. This occurs when a value
 is `Unknown`, when a width is not 1, 2, 4, 8, 12, 16 or 32, or when the
@@ -242,7 +249,7 @@ suspend. To clear the counters, reboot the device.
 
 | Message | Meaning | Action |
 |---|---|---|
-| `the link is slower or narrower than expected` | The current speed or width is less than the expected value. | Check that the card is fully in the slot, and check the cable. If the slot on this board is wired with fewer lanes than the port reports, add an entry with the correct SPEED:WIDTH for the device to `PCIE_EXPECTED_DEVICES`. |
+| `the link is slower or narrower than expected` | The current width is less than the expected value, or the current speed is less than the speed of an entry. | Check that the card is fully in the slot, and check the cable. If the slot on this board is wired with fewer lanes than the port reports, add an entry with the correct SPEED:WIDTH for the device to `PCIE_EXPECTED_DEVICES`. |
 | `cannot read the PCI capabilities of ...: run as root` | The script did not run as root. Without root, the kernel gives only the first 64 bytes of the PCI configuration space. | Run the job as root. The link and expected device jobs set `user: root`. To run the script by hand, use `sudo`. |
 | `no PCIe link with a link partner was found, but the has_pcie manifest entry says that the platform has PCIe` | `has_pcie` is `true`, but no link was found, or all links have current width 0. | Make sure that the PCIe devices are connected. Read the `Note:` lines of the job, which tell which link is down. If the platform has no PCIe devices, set `has_pcie` to `false`. |
 | `no PCI device has AER counters` | The kernel or the PCIe controller does not report AER errors. | Set `has_pcie_aer` to `false`. |
@@ -266,6 +273,11 @@ suspend. To clear the counters, reboot the device.
 - The computed expected value is the lower maximum of the two link ends.
   A slot that is wired with fewer lanes than the port reports fails,
   until you add an entry for the device.
+- With no entry, a link that trained at a lower speed passes with a
+  note. The script cannot tell a fault from a device that lowers its
+  speed to save power. Add an entry to make the job fail on speed.
+- An entry with SPEED:WIDTH for a device that lowers its speed at idle
+  must use the idle speed, or the job fails at idle.
 - The script needs the kernel sysfs link attributes
   (`current_link_speed`, `current_link_width`, `max_link_speed`,
   `max_link_width`) and, for the AER job, the `aer_*` attributes.

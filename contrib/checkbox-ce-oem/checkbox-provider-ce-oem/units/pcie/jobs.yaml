@@ -40,8 +40,9 @@ purpose: |
   Check that device {{ bdf }} ({{ vendor_id }}:{{ device_id }}) is still
   at its address, and that its link to port {{ parent }} runs at the
   expected speed and width or better. The expected value is the entry
-  for this device in PCIE_EXPECTED_DEVICES, else the lower maximum of
-  the two ends of the link.
+  for this device in PCIE_EXPECTED_DEVICES. With no entry, the width
+  must reach the lower maximum of the two ends of the link, and a lower
+  speed only gives a note.
 plugin: shell
 user: root
 estimated_duration: 2

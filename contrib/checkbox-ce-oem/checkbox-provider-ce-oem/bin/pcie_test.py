@@ -296,10 +296,11 @@ def link_is_down(sysfs_root, bdf):
 
 
 def link_expectation(entries, bdf, device_id, link):
-    """Return (speed, width, source) of the expected link of bdf.
+    """Return (speed, width, source, declared) of the expected link.
 
     The order is: the entry for the address, the entry for the
     vendor:device ID, then the lower maximum of the two link ends.
+    declared is False for the computed value.
     """
     for key in (bdf, device_id):
         entry = entries.get(key)
@@ -308,11 +309,13 @@ def link_expectation(entries, bdf, device_id, link):
                 entry.speed,
                 entry.width,
                 "{} entry {}".format(EXPECTED_ENV, key),
+                True,
             )
     return (
         min(link.max_speed, link.parent_speed),
         min(link.max_width, link.parent_width),
         "computed: lower maximum of the device and the parent",
+        False,
     )
 
 
@@ -365,7 +368,9 @@ def run_link_check(args):
     if parent is None:
         raise PcieError("{} is not the lower end of a PCIe link".format(bdf))
     link = measure_link(args.sysfs_root, bdf, parent)
-    speed, width, source = link_expectation(entries, bdf, device_id, link)
+    speed, width, source, declared = link_expectation(
+        entries, bdf, device_id, link
+    )
     print("Parent:   {}".format(parent))
     print(
         "Maximum:  device {}, parent {}".format(
@@ -375,8 +380,16 @@ def run_link_check(args):
     )
     print("Current:  {}".format(format_link(link.speed, link.width)))
     print("Expected: {} ({})".format(format_link(speed, width), source))
-    if link.speed < speed or link.width < width:
+    if link.width < width or (declared and link.speed < speed):
         raise PcieError("the link is slower or narrower than expected")
+    if link.speed < speed:
+        # A device can lower the link speed to save power, for example
+        # an idle GPU. Only a speed from an entry fails the check.
+        print(
+            "Note: the speed is lower than the computed maximum. This "
+            "does not fail the check. To fail on speed, add an entry "
+            "with SPEED:WIDTH for this device to {}.".format(EXPECTED_ENV)
+        )
     print("PASS")
     return 0
 

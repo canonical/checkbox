@@ -505,16 +505,28 @@ class VideoMediaNodeResolver:
 
 
 class MediaController:
+    """
+    Apply the media-ctl links and pad formats of a camera setup config.
+
+    Each setup only configures the camera of the job's physical interface.
+    The setup config names the media device of each camera with
+    "media_node_v4l2_name". The top-level value is the default for all
+    cameras, for platforms where every camera is in one media graph
+    (e.g. Genio seninf). A camera can set its own value, for platforms
+    that register one media device per capture channel (e.g. Renesas RZ,
+    one per CRU). The top-level value can be left out when every camera
+    sets its own.
+    """
+
     def __init__(self, setup_conf: dict = {}, v4l2_devices: str = ""):
         self._setup_conf = setup_conf
         self._v4l2_devices = v4l2_devices
-        self._dev_media_node = ""
         self._resolver = (
             VideoMediaNodeResolver(v4l2_devices) if v4l2_devices else None
         )
         logger.info("Setup Configuration:\n{}".format(self._setup_conf))
 
-    def _get_the_media_dev_node(self):
+    def _get_the_media_dev_node(self, media_node_v4l2_name: str) -> str:
         """
         Get the full path of specific media node under /dev path using
         VideoMediaNodeResolver.
@@ -529,42 +541,48 @@ class MediaController:
                 /dev/media0
             ========================================
 
-            Get and assign the "/dev/media0" value according to the given value
-            of "media_node_v4l2_name" field in setup_conf.
+            Return "/dev/media0" for the media_node_v4l2_name
+            "mtk-camsys-3.0 (platform:15040000.seninf)".
         """
         if not self._resolver:
-            self._log_and_raise_error(
+            log_and_raise_error(
                 "VideoMediaNodeResolver not initialized - no V4L2 devices "
-                "provided"
+                "provided",
+                CameraConfigurationError,
             )
 
-        candidate_node = self._setup_conf["media_node_v4l2_name"]
+        media_node = self._resolver.get_first_media_node(media_node_v4l2_name)
 
-        # Use VideoMediaNodeResolver to find the media node
-        media_node = self._resolver.get_first_media_node(candidate_node)
-
-        if media_node:
-            self._dev_media_node = media_node
-            logger.info(
-                "Found media device node: {}".format(self._dev_media_node)
-            )
-        else:
+        if not media_node:
             # Log available groups for debugging
             available_groups = self._resolver.list_all_group_names()
-            self._log_and_raise_error(
+            log_and_raise_error(
                 "Fail to get the media device node based on '{}', "
                 "available groups: {}".format(
-                    candidate_node,
+                    media_node_v4l2_name,
                     available_groups,
                 ),
                 CameraConfigurationError,
             )
 
+        logger.info(
+            "Found media device node: {} for '{}'".format(
+                media_node, media_node_v4l2_name
+            )
+        )
+        return media_node
+
+    def _get_camera_media_node_v4l2_name(self, camera: dict) -> str:
+        return camera.get(
+            "media_node_v4l2_name",
+            self._setup_conf.get("media_node_v4l2_name"),
+        )
+
     def _set_pad_format_and_resolution(
-        self, pads: list, width: int, height: int
+        self, media_node: str, pads: list, width: int, height: int
     ) -> None:
         logger.info("Configuring pads...{}:{}".format(width, height))
-        base_cmd = "{} -d {} -V".format(MEDIA_CTL_CMD, self._dev_media_node)
+        base_cmd = "{} -d {} -V".format(MEDIA_CTL_CMD, media_node)
         for p in pads:
             action = p["action"]
             if action == "set_format":
@@ -587,9 +605,9 @@ class MediaController:
                     CameraConfigurationError,
                 )
 
-    def _create_links(self, links: list) -> None:
+    def _create_links(self, media_node: str, links: list) -> None:
         logger.info("Configuring links...")
-        base_cmd = "{} -d {} -l".format(MEDIA_CTL_CMD, self._dev_media_node)
+        base_cmd = "{} -d {} -l".format(MEDIA_CTL_CMD, media_node)
         for link in links:
             cmd = "{} \"'{}':{} -> '{}':{} [{}]\"".format(
                 base_cmd,
@@ -601,6 +619,10 @@ class MediaController:
             )
             logger.info(cmd)
             execute_command(cmd=cmd)
+
+    @staticmethod
+    def _is_non_empty_str(value) -> bool:
+        return isinstance(value, str) and bool(value.strip())
 
     def _validate_setup_config(self) -> None:
         """
@@ -614,15 +636,19 @@ class MediaController:
                 "Setup configuration is empty", CameraConfigurationError
             )
 
-        required_fields = ["media_node_v4l2_name", "cameras"]
-        missing_fields = [
-            field for field in required_fields if field not in self._setup_conf
-        ]
-        if missing_fields:
+        if "cameras" not in self._setup_conf:
             log_and_raise_error(
-                "Missing required fields in setup configuration: {}".format(
-                    missing_fields
-                ),
+                "Missing required fields in setup configuration: "
+                "['cameras']",
+                CameraConfigurationError,
+            )
+
+        if "media_node_v4l2_name" in self._setup_conf and not (
+            self._is_non_empty_str(self._setup_conf["media_node_v4l2_name"])
+        ):
+            log_and_raise_error(
+                "'media_node_v4l2_name' in setup configuration must be a "
+                "non-empty string",
                 CameraConfigurationError,
             )
 
@@ -648,45 +674,93 @@ class MediaController:
                 CameraConfigurationError,
             )
 
-    def do_setup(self, width: int, height: int):
+        if "media_node_v4l2_name" in camera:
+            if not self._is_non_empty_str(camera["media_node_v4l2_name"]):
+                log_and_raise_error(
+                    "'media_node_v4l2_name' of camera '{}' must be a "
+                    "non-empty string".format(camera["physical_interface"]),
+                    CameraConfigurationError,
+                )
+        elif "media_node_v4l2_name" not in self._setup_conf:
+            log_and_raise_error(
+                "Camera '{}' has no 'media_node_v4l2_name' and the setup "
+                "configuration has no top-level default".format(
+                    camera["physical_interface"]
+                ),
+                CameraConfigurationError,
+            )
+
+        if not camera["pads"]:
+            log_and_raise_error(
+                "No pads to configure for camera '{}'".format(
+                    camera["physical_interface"]
+                ),
+                CameraConfigurationError,
+            )
+
+    def do_setup(self, width: int, height: int, physical_interface: str):
         """
-        Perform camera setup with validation.
+        Set up the camera of the given physical interface.
+
+        Only the camera under test is configured, so that a camera that
+        cannot be set up does not fail the jobs of the other cameras. Its
+        config is validated and its media node resolved before any
+        media-ctl command runs.
 
         Args:
             width: Image width
             height: Image height
+            physical_interface: physical_interface of the camera under test
         """
         # Validate setup configuration
         self._validate_setup_config()
 
-        # Assign the dev media node
-        self._get_the_media_dev_node()
+        selected = [
+            c
+            for c in self._setup_conf["cameras"]
+            if c.get("physical_interface") == physical_interface
+        ]
+        if not selected:
+            log_and_raise_error(
+                "No camera with physical_interface '{}' in setup "
+                "configuration, available: {}".format(
+                    physical_interface,
+                    [
+                        c.get("physical_interface")
+                        for c in self._setup_conf["cameras"]
+                    ],
+                ),
+                CameraConfigurationError,
+            )
 
-        for c in self._setup_conf["cameras"]:
+        cameras = []
+        for c in selected:
+            self._validate_camera_config(c)
+            media_node = self._get_the_media_dev_node(
+                self._get_camera_media_node_v4l2_name(c)
+            )
+            cameras.append((c, media_node))
+
+        for c, media_node in cameras:
             try:
-                self._validate_camera_config(c)
-
                 logger.info(
                     "Configuring the camera physical "
-                    "interface '{}'...".format(c["physical_interface"])
+                    "interface '{}' on {}...".format(
+                        c["physical_interface"], media_node
+                    )
                 )
 
                 # Create Link
                 links = c.get("links", [])
                 if links:
-                    self._create_links(links)
+                    self._create_links(media_node, links)
                 else:
                     logger.info("No links to configure")
 
                 # Setup fmt and resolution
-                pads = c["pads"]
-                if pads:
-                    self._set_pad_format_and_resolution(pads, width, height)
-                else:
-                    log_and_raise_error(
-                        "No pads to configure",
-                        CameraConfigurationError,
-                    )
+                self._set_pad_format_and_resolution(
+                    media_node, c["pads"], width, height
+                )
             except Exception as e:
                 logger.error(
                     "Error configuring camera {}: {}".format(

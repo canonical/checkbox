@@ -118,9 +118,12 @@ class TestUsbReadWrite(unittest.TestCase):
             write_test_unit(random_file)
 
     @patch("subprocess.Popen")
+    @patch("subprocess.check_output")
     @patch("subprocess.run")
     @patch("checkbox_support.scripts.usb_read_write.logging")
-    def test_write_test_unit_dd_failure(self, mock_log, mock_run, mock_popen):
+    def test_write_test_unit_dd_failure(
+        self, mock_log, mock_run, mock_check_output, mock_popen
+    ):
         mock_process = MagicMock()
         mock_process.returncode = 1
         mock_process.communicate.return_value = (
@@ -136,11 +139,8 @@ class TestUsbReadWrite(unittest.TestCase):
 
         error_message = mock_log.error.call_args[0][0]
         self.assertIn("Read-only file system", error_message)
-        # check_output(["dmesg", "-C"]) goes through run, the dmesg read
-        # that follows a successful dd must not happen
-        self.assertNotIn(
-            call(["dmesg"], stdout=subprocess.PIPE), mock_run.call_args_list
-        )
+        # the dmesg I/O error check must not run after a failed dd
+        mock_run.assert_not_called()
 
 
 class TestMountUsbStorage(unittest.TestCase):

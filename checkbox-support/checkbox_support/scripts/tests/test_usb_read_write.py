@@ -18,10 +18,10 @@
 # You should have received a copy of the GNU General Public License
 # along with Checkbox.  If not, see <http://www.gnu.org/licenses/>.
 
-import unittest
-import subprocess
 import contextlib
-from unittest.mock import patch, MagicMock, call
+import subprocess
+import unittest
+from unittest.mock import MagicMock, call, patch
 
 from checkbox_support.scripts.usb_read_write import (
     mount_usb_storage,
@@ -41,6 +41,7 @@ class TestUsbReadWrite(unittest.TestCase):
         mock_os.join.return_value = "output_file"
 
         mock_process = MagicMock()
+        mock_process.returncode = 0
         mock_process.communicate.return_value = (
             b"2048+1 records in\n2048+1 records out\n1049076 bytes (1.0 MB) "
             b"copied, 0.00473357 s, 222 MB/s\n",
@@ -76,6 +77,7 @@ class TestUsbReadWrite(unittest.TestCase):
         mock_os.join.return_value = "output_file"
 
         mock_process = MagicMock()
+        mock_process.returncode = 0
         mock_process.communicate.return_value = (
             b"2048+1 records in\n2048+1 records out\n1049076 bytes (1.0 MB) "
             b"copied, 0.00473357 s, 222 ***/s\n",
@@ -98,6 +100,7 @@ class TestUsbReadWrite(unittest.TestCase):
         mock_os.join.return_value = "output_file"
 
         mock_process = MagicMock()
+        mock_process.returncode = 0
         mock_process.communicate.return_value = (
             b"2048+1 records in\n2048+1 records out\n1049076 bytes (1.0 MB) "
             b"copied, 0.00473357 s, 222 MBs\n",
@@ -113,6 +116,31 @@ class TestUsbReadWrite(unittest.TestCase):
         random_file.tfile.name = "random_file"
         with self.assertRaises(SystemExit):
             write_test_unit(random_file)
+
+    @patch("subprocess.Popen")
+    @patch("subprocess.run")
+    @patch("checkbox_support.scripts.usb_read_write.logging")
+    def test_write_test_unit_dd_failure(self, mock_log, mock_run, mock_popen):
+        mock_process = MagicMock()
+        mock_process.returncode = 1
+        mock_process.communicate.return_value = (
+            b"dd: failed to open '/tmp/mnt/file0': Read-only file system\n",
+            None,
+        )
+        mock_popen.return_value = mock_process
+
+        random_file = MagicMock()
+        random_file.tfile.name = "random_file"
+        with self.assertRaises(SystemExit):
+            write_test_unit(random_file)
+
+        error_message = mock_log.error.call_args[0][0]
+        self.assertIn("Read-only file system", error_message)
+        # check_output(["dmesg", "-C"]) goes through run, the dmesg read
+        # that follows a successful dd must not happen
+        self.assertNotIn(
+            call(["dmesg"], stdout=subprocess.PIPE), mock_run.call_args_list
+        )
 
 
 class TestMountUsbStorage(unittest.TestCase):

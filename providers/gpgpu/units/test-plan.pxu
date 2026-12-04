@@ -3,6 +3,8 @@ unit: test plan
 _name: GPGPU Compute Stress Testing
 _description:
  Stress Tests for GPGPU Computations (non-graphical)
+nested_part:
+    submission-cert-automated
 include:
     gpgpu/gpu-burn    certification-status=blocker
     gpgpu/rvs-iet     certification-status=non-blocker
@@ -17,6 +19,8 @@ unit: test plan
 _name: GPGPU Compute Automated Testing
 _description:
  Automated Tests for GPGPU Computations (non-graphical)
+nested_part:
+    submission-cert-automated
 include:
     gpgpu/device-query-drv      certification-status=non-blocker
     gpgpu/matrix-mul-drv        certification-status=non-blocker
@@ -37,6 +41,8 @@ unit: test plan
 _name: GPGPU Virtualization Passthrough Testing
 _description:
  Automated Tests for GPGPU Passthrough (non-graphical)
+nested_part:
+    submission-cert-automated
 include:
     gpgpu/lxd-nvidia-gpu-passthrough-pci-device-name      certification-status=non-blocker
     gpgpu/lxdvm-nvidia-gpu-passthrough-pci-device-name    certification-status=non-blocker
@@ -50,6 +56,8 @@ id: gpgpu-nvidia-cert-automated
 unit: test plan
 _name: NVIDIA Feature testing
 _description: Feature testing for various NVIDIA-specific features
+nested_part:
+    submission-cert-automated
 include:
     gpgpu/nvidia-detect
     gpgpu/nv-container-smi

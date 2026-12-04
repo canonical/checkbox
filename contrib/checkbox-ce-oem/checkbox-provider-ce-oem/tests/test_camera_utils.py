@@ -1,7 +1,12 @@
 import unittest
 from unittest import mock
 
-from camera_utils import CameraResources, execute_command
+from camera_utils import (
+    CameraConfigurationError,
+    CameraResources,
+    MediaController,
+    execute_command,
+)
 
 
 class TestCameraResourcesItems(unittest.TestCase):
@@ -110,6 +115,187 @@ class TestExecuteCommandGstEnv(unittest.TestCase):
         execute_command("v4l2-ctl --list-devices")
         mock_env.assert_not_called()
         self.assertIsNone(mock_run.call_args.kwargs["env"])
+
+
+@mock.patch("camera_utils.MEDIA_CTL_CMD", "media-ctl")
+@mock.patch("camera_utils.execute_command")
+class TestMediaControllerDoSetup(unittest.TestCase):
+    """Only the camera under test is set up, on its own media node."""
+
+    # One media device for all cameras (e.g. Genio seninf)
+    SHARED_DEVICES = (
+        "mtk-camsys-3.0 (platform:15040000.seninf):\n"
+        "\t/dev/media0\n\n"
+        "mtk-camsv-isp30 (platform:15050000.camsv):\n"
+        "\t/dev/video2\n\n"
+    )
+    # One media device per capture channel (e.g. Renesas RZ CRU)
+    SPLIT_DEVICES = (
+        "RZG2L_CRU (platform:16000000.video0):\n"
+        "\t/dev/video0\n"
+        "\t/dev/media0\n\n"
+        "RZG2L_CRU (platform:16010000.video1):\n"
+        "\t/dev/video1\n"
+        "\t/dev/media1\n\n"
+    )
+    CRU0 = "RZG2L_CRU (platform:16000000.video0)"
+    CRU1 = "RZG2L_CRU (platform:16010000.video1)"
+
+    def _camera(self, interface, node, media_node_v4l2_name=None):
+        camera = {
+            "physical_interface": interface,
+            "pads": [
+                {
+                    "action": "set_format",
+                    "node": node,
+                    "source": 0,
+                    "fmt": "UYVY8_2X8",
+                    "field": "none",
+                }
+            ],
+            "links": [
+                {
+                    "source_entity": node,
+                    "source_pad_number": 0,
+                    "sink_entity": "sink",
+                    "sink_pad_number": 0,
+                    "flags": 1,
+                }
+            ],
+        }
+        if media_node_v4l2_name is not None:
+            camera["media_node_v4l2_name"] = media_node_v4l2_name
+        return camera
+
+    def _devices_used(self, mock_exec):
+        return [
+            call.kwargs["cmd"].split()[2] for call in mock_exec.call_args_list
+        ]
+
+    def _setup(self, conf, devices, interface, width=1920, height=1200):
+        MediaController(conf, devices).do_setup(width, height, interface)
+
+    def test_shared_media_node_only_configures_camera_under_test(
+        self, mock_exec
+    ):
+        conf = {
+            "media_node_v4l2_name": "mtk-camsys-3.0",
+            "cameras": [
+                self._camera("csi0", "ap1302.2-003d"),
+                self._camera("csi1", "ap1302.3-003d"),
+            ],
+        }
+        self._setup(conf, self.SHARED_DEVICES, "csi1", 1280, 720)
+        self.assertEqual(self._devices_used(mock_exec), ["/dev/media0"] * 2)
+        mock_exec.assert_any_call(
+            cmd="media-ctl -d /dev/media0 -V "
+            "\"'ap1302.3-003d':0 [fmt:UYVY8_2X8/1280x720 field:none]\""
+        )
+        self.assertNotIn("ap1302.2-003d", str(mock_exec.call_args_list))
+
+    def test_media_node_per_camera(self, mock_exec):
+        conf = {
+            "cameras": [
+                self._camera("csi20", "ar0234 0-0042", self.CRU0),
+                self._camera("csi21", "ar0234 1-0042", self.CRU1),
+            ],
+        }
+        for interface, media_node in (
+            ("csi20", "/dev/media0"),
+            ("csi21", "/dev/media1"),
+        ):
+            with self.subTest(interface=interface):
+                mock_exec.reset_mock()
+                self._setup(conf, self.SPLIT_DEVICES, interface)
+                self.assertEqual(
+                    self._devices_used(mock_exec), [media_node] * 2
+                )
+        mock_exec.assert_any_call(
+            cmd="media-ctl -d /dev/media1 -V "
+            "\"'ar0234 1-0042':0 [fmt:UYVY8_2X8/1920x1200 field:none]\""
+        )
+
+    def test_camera_media_node_overrides_top_level(self, mock_exec):
+        conf = {
+            "media_node_v4l2_name": self.CRU0,
+            "cameras": [
+                self._camera("csi20", "ar0234 0-0042"),
+                self._camera("csi21", "ar0234 1-0042", self.CRU1),
+            ],
+        }
+        self._setup(conf, self.SPLIT_DEVICES, "csi20")
+        self.assertEqual(self._devices_used(mock_exec), ["/dev/media0"] * 2)
+        mock_exec.reset_mock()
+        self._setup(conf, self.SPLIT_DEVICES, "csi21")
+        self.assertEqual(self._devices_used(mock_exec), ["/dev/media1"] * 2)
+
+    def test_broken_camera_does_not_fail_other_camera(self, mock_exec):
+        conf = {
+            "cameras": [
+                self._camera(
+                    "csi20",
+                    "ar0234 0-0042",
+                    "RZG2L_CRU (platform:16000000.vide0)",
+                ),
+                self._camera("csi21", "ar0234 1-0042", self.CRU1),
+            ],
+        }
+        self._setup(conf, self.SPLIT_DEVICES, "csi21")
+        self.assertEqual(self._devices_used(mock_exec), ["/dev/media1"] * 2)
+        mock_exec.reset_mock()
+        with self.assertRaises(CameraConfigurationError) as ctx:
+            self._setup(conf, self.SPLIT_DEVICES, "csi20")
+        self.assertIn("16000000.vide0)", str(ctx.exception))
+        self.assertIn("available groups", str(ctx.exception))
+        mock_exec.assert_not_called()
+
+    def test_unknown_physical_interface(self, mock_exec):
+        conf = {
+            "cameras": [self._camera("csi20", "ar0234 0-0042", self.CRU0)],
+        }
+        with self.assertRaises(CameraConfigurationError) as ctx:
+            self._setup(conf, self.SPLIT_DEVICES, "csi23")
+        self.assertIn("csi23", str(ctx.exception))
+        self.assertIn("csi20", str(ctx.exception))
+        mock_exec.assert_not_called()
+
+    def test_no_media_node_for_camera(self, mock_exec):
+        conf = {"cameras": [self._camera("csi20", "ar0234 0-0042")]}
+        with self.assertRaises(CameraConfigurationError):
+            self._setup(conf, self.SPLIT_DEVICES, "csi20")
+        mock_exec.assert_not_called()
+
+    def test_empty_media_node_name(self, mock_exec):
+        for conf in (
+            {
+                "media_node_v4l2_name": "",
+                "cameras": [self._camera("csi20", "ar0234 0-0042")],
+            },
+            {"cameras": [self._camera("csi20", "ar0234 0-0042", " ")]},
+        ):
+            with self.subTest(conf=conf):
+                with self.assertRaises(CameraConfigurationError):
+                    self._setup(conf, self.SPLIT_DEVICES, "csi20")
+        mock_exec.assert_not_called()
+
+    def test_missing_cameras(self, mock_exec):
+        conf = {"media_node_v4l2_name": self.CRU0}
+        with self.assertRaises(CameraConfigurationError):
+            self._setup(conf, self.SPLIT_DEVICES, "csi20")
+
+    def test_no_v4l2_devices(self, mock_exec):
+        conf = {
+            "cameras": [self._camera("csi20", "ar0234 0-0042", self.CRU0)],
+        }
+        with self.assertRaises(CameraConfigurationError):
+            self._setup(conf, "", "csi20")
+
+    def test_camera_without_pads(self, mock_exec):
+        camera = self._camera("csi20", "ar0234 0-0042", self.CRU0)
+        camera["pads"] = []
+        with self.assertRaises(CameraConfigurationError):
+            self._setup({"cameras": [camera]}, self.SPLIT_DEVICES, "csi20")
+        mock_exec.assert_not_called()
 
 
 if __name__ == "__main__":

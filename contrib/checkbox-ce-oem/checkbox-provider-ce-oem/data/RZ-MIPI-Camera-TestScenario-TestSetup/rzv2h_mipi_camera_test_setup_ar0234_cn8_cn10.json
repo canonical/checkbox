@@ -1,0 +1,91 @@
+{
+    "media_node_v4l2_name": "RZG2L_CRU (platform:16000000.video0)",
+    "cameras": [
+        {
+            "physical_interface": "csi20",
+            "media_node_v4l2_name": "RZG2L_CRU (platform:16000000.video0)",
+            "pads": [
+                {
+                    "action": "set_format",
+                    "node": "csi-16000400.csi20",
+                    "source": 1,
+                    "fmt": "UYVY8_2X8",
+                    "field": "none"
+                },
+                {
+                    "action": "set_format",
+                    "node": "ar0234 0-0042",
+                    "source": 0,
+                    "fmt": "UYVY8_2X8",
+                    "field": "none"
+                },
+                {
+                    "action": "set_format",
+                    "node": "cru-ip-16000000.video0",
+                    "source": 0,
+                    "fmt": "UYVY8_2X8",
+                    "field": "none"
+                }
+            ],
+            "links": [
+                {
+                    "source_entity": "csi-16000400.csi20",
+                    "source_pad_number": 1,
+                    "sink_entity": "cru-ip-16000000.video0",
+                    "sink_pad_number": 0,
+                    "flags": 1
+                },
+                {
+                    "source_entity": "cru-ip-16000000.video0",
+                    "source_pad_number": 1,
+                    "sink_entity": "CRU output",
+                    "sink_pad_number": 0,
+                    "flags": 1
+                }
+            ]
+        },
+        {
+            "physical_interface": "csi23",
+            "media_node_v4l2_name": "RZG2L_CRU (platform:16030000.video3)",
+            "pads": [
+                {
+                    "action": "set_format",
+                    "node": "csi-16030400.csi23",
+                    "source": 1,
+                    "fmt": "UYVY8_2X8",
+                    "field": "none"
+                },
+                {
+                    "action": "set_format",
+                    "node": "ar0234 7-0042",
+                    "source": 0,
+                    "fmt": "UYVY8_2X8",
+                    "field": "none"
+                },
+                {
+                    "action": "set_format",
+                    "node": "cru-ip-16030000.video3",
+                    "source": 0,
+                    "fmt": "UYVY8_2X8",
+                    "field": "none"
+                }
+            ],
+            "links": [
+                {
+                    "source_entity": "csi-16030400.csi23",
+                    "source_pad_number": 1,
+                    "sink_entity": "cru-ip-16030000.video3",
+                    "sink_pad_number": 0,
+                    "flags": 1
+                },
+                {
+                    "source_entity": "cru-ip-16030000.video3",
+                    "source_pad_number": 1,
+                    "sink_entity": "CRU output",
+                    "sink_pad_number": 0,
+                    "flags": 1
+                }
+            ]
+        }
+    ]
+}

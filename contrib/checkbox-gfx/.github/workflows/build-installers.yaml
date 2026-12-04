@@ -189,7 +189,7 @@ jobs:
           name: output-crucible-${{ matrix.arch }}
           path: /usr/local/checkbox-gfx/*
 
-pr-build-lvl-zero:
+  pr-build-lvl-zero:
     needs: changes
     # needs.changes only runs if the event is a PR
     if: needs.changes.outputs.lvl-zero == 'true'
@@ -216,7 +216,7 @@ pr-build-lvl-zero:
           name: output-lvl-zero-${{ matrix.arch }}
           path: /usr/local/checkbox-gfx/*
 
-pr-build-lvl-zero-rt:
+  pr-build-lvl-zero-rt:
     needs: changes
     # needs.changes only runs if the event is a PR
     if: needs.changes.outputs.lvl-zero-rt == 'true'

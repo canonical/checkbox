@@ -312,6 +312,19 @@ def write_test_unit(random_file, idx=""):
     list_dd_message = process.communicate()[0].decode().split("\n")
     logging.debug(list_dd_message)
 
+    # dd prints its statistics only on success, a failure has a different
+    # output layout so don't try to parse it
+    if process.returncode != 0:
+        logging.error(
+            "dd failed to write %s (exit code %s): %s"
+            % (
+                target_file,
+                process.returncode,
+                " ".join(list_dd_message).strip(),
+            )
+        )
+        sys.exit(1)
+
     dd_speed = float(list_dd_message[2].split(" ")[-2])
     units = list_dd_message[2].split(" ")[-1]
     units_dict = {"kB/s": 1024, "MB/s": 1024**2, "GB/s": 1024**3}

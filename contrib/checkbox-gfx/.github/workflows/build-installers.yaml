@@ -76,8 +76,7 @@ jobs:
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: "output-${{ matrix.test_name }}-\
-          ${{ inputs.arch }}-${{ inputs.version }}"
+          name: "output-${{ matrix.test_name }}-${{ inputs.arch }}-${{ inputs.version }}"
           path: /usr/local/checkbox-gfx/*
 
   # The logic to combine these jobs got complicated
@@ -190,7 +189,7 @@ jobs:
           name: output-crucible-${{ matrix.arch }}
           path: /usr/local/checkbox-gfx/*
 
-pr-build-lvl-zero:
+  pr-build-lvl-zero:
     needs: changes
     # needs.changes only runs if the event is a PR
     if: needs.changes.outputs.lvl-zero == 'true'
@@ -217,7 +216,7 @@ pr-build-lvl-zero:
           name: output-lvl-zero-${{ matrix.arch }}
           path: /usr/local/checkbox-gfx/*
 
-pr-build-lvl-zero-rt:
+  pr-build-lvl-zero-rt:
     needs: changes
     # needs.changes only runs if the event is a PR
     if: needs.changes.outputs.lvl-zero-rt == 'true'

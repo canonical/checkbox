@@ -197,6 +197,7 @@ unit: test plan
 _description:
   This is classic 24.04
 include:
+  stress/cpu_hotplug_stress_ng_test
 nested_part:
   stress-full
 certification_status_overrides:

@@ -317,7 +317,11 @@ def write_test_unit(random_file, idx=""):
     if process.returncode != 0:
         logging.error(
             "dd failed to write %s (exit code %s): %s"
-            % (target_file, process.returncode, " ".join(list_dd_message))
+            % (
+                target_file,
+                process.returncode,
+                " ".join(list_dd_message).strip(),
+            )
         )
         sys.exit(1)
 

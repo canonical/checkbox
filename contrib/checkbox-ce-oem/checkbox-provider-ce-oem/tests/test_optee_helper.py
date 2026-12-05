@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -130,6 +131,49 @@ class TestStageTaForSupplicant(unittest.TestCase):
         with redirect_stdout(io.StringIO()) as out:
             optee_helper.stage_ta_for_supplicant(self.ta_path, not_a_dir)
         self.assertIn("Cannot stage TAs into", out.getvalue())
+
+
+class TestParseJsonFile(unittest.TestCase):
+    @patch("optee_helper._lookup_optee_version", return_value=None)
+    def test_unknown_version_exits_without_records(self, _):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:
+                optee_helper.parse_json_file(None, filter_pkcs11=True)
+        self.assertIn("failed to retrieve the version", str(cm.exception))
+        self.assertEqual(out.getvalue(), "")
+
+    def test_missing_file_exits_without_records(self):
+        out = io.StringIO()
+        with redirect_stdout(out):
+            with self.assertRaises(SystemExit) as cm:
+                optee_helper.parse_json_file("/nonexistent/optee.json")
+        self.assertIn("/nonexistent/optee.json", str(cm.exception))
+        self.assertEqual(out.getvalue(), "")
+
+    def test_prints_matching_tests(self):
+        tests = [
+            {
+                "suite": "regression",
+                "test_id": "1001",
+                "test_name": "regression_1001",
+                "test_description": "Core self tests",
+            },
+            {
+                "suite": "pkcs11",
+                "test_id": "1000",
+                "test_name": "pkcs11_1000",
+                "test_description": "Initialize and close Cryptoki library",
+            },
+        ]
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as fp:
+            json.dump(tests, fp)
+            fp.flush()
+            out = io.StringIO()
+            with redirect_stdout(out):
+                optee_helper.parse_json_file(fp.name, filter_pkcs11=True)
+        self.assertIn("test_name: pkcs11_1000", out.getvalue())
+        self.assertNotIn("regression_1001", out.getvalue())
 
 
 if __name__ == "__main__":

@@ -132,6 +132,9 @@ unit: test plan
 name: Audio tests After Suspend (automated)
 description: Audio tests After Suspend (automated)
 include:
+  - after-suspend-audio/alsa_info_collect
+  - after-suspend-audio/alsa_info_attachment
+  - after-suspend-audio/list_devices
   - after-suspend-audio/detect_sinks
   - after-suspend-audio/detect_sources
   - after-suspend-audio/alsa_record_playback_automated

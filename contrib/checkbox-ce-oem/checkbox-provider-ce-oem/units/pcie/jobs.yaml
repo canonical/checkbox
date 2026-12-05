@@ -1,0 +1,132 @@
+id: ce-oem-pcie/link-list
+category_id: pcie
+summary: Generate resource records for PCIe links
+purpose: |
+  Generate one resource record for each PCIe link, except a link with
+  current width 0. A link is a root port, switch downstream port or
+  PCI/PCI-X to PCIe bridge with an endpoint, switch upstream port or
+  PCIe to PCI/PCI-X bridge below it. This job does not change the power
+  control setting of a device.
+plugin: resource
+user: root
+estimated_duration: 2
+command: resource_wrapper.sh -- pcie_test.py link-resource
+---
+id: ce-oem-pcie/check-link-list-resource
+category_id: pcie
+summary: Check PCIe link resource generation
+purpose: |
+  Run the PCIe link resource command directly, so that an error in it
+  shows as a failed job. Fail when no PCIe link is found.
+plugin: shell
+user: root
+estimated_duration: 2
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_pcie == 'True'
+command: pcie_test.py link-resource --require-link
+---
+unit: template
+template-engine: jinja2
+template-resource: ce-oem-pcie/link-list
+template-unit: job
+template-id: ce-oem-pcie/link-speed-width
+template-summary: Check PCIe link speed and width
+id: ce-oem-pcie/link-speed-width-{{ bdf_id }}
+category_id: pcie
+summary: Check the PCIe link speed and width of {{ bdf }}
+purpose: |
+  Check that device {{ bdf }} ({{ vendor_id }}:{{ device_id }}) is still
+  at its address, and that its link to port {{ parent }} runs at the
+  expected speed and width or better. The expected value is the entry
+  for this device in PCIE_EXPECTED_DEVICES. With no entry, the width
+  must reach the lower maximum of the two ends of the link, and a lower
+  speed only gives a note.
+plugin: shell
+user: root
+estimated_duration: 2
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_pcie == 'True'
+flags:
+  - also-after-suspend
+environ:
+  - PCIE_EXPECTED_DEVICES
+command: |
+  pcie_test.py link-check --device "{{ bdf }}" --id "{{ vendor_id }}:{{ device_id }}"
+---
+id: ce-oem-pcie/expected-device-list
+category_id: pcie
+summary: Generate resource records for expected PCI devices
+purpose: |
+  Generate one resource record for each entry in PCIE_EXPECTED_DEVICES.
+  No record is made when the variable is empty.
+plugin: resource
+estimated_duration: 1
+environ:
+  - PCIE_EXPECTED_DEVICES
+command: resource_wrapper.sh -- pcie_test.py expected-resource
+---
+id: ce-oem-pcie/check-expected-device-list-resource
+category_id: pcie
+summary: Check expected PCI device resource generation
+purpose: |
+  Run the expected device resource command directly, so that a
+  malformed PCIE_EXPECTED_DEVICES value shows as a failed job.
+  The job passes when the variable is empty.
+plugin: shell
+estimated_duration: 1
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_pcie == 'True'
+environ:
+  - PCIE_EXPECTED_DEVICES
+command: pcie_test.py expected-resource
+---
+unit: template
+template-engine: jinja2
+template-resource: ce-oem-pcie/expected-device-list
+template-unit: job
+template-id: ce-oem-pcie/expected-device
+template-summary: Check that the expected PCI devices are present
+id: ce-oem-pcie/expected-device-{{ key_id }}
+category_id: pcie
+summary: Check that {{ count }} PCI device(s) match {{ key }}
+purpose: |
+  Check that at least {{ count }} PCI device(s) match {{ key }}, a
+  vendor:device ID or a PCI address from PCIE_EXPECTED_DEVICES. When
+  the entry has SPEED:WIDTH, that many matching devices must also have
+  a PCIe link at that speed and width or better.
+plugin: shell
+user: root
+estimated_duration: 2
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_pcie == 'True'
+flags:
+  - also-after-suspend
+environ:
+  - PCIE_EXPECTED_DEVICES
+command: pcie_test.py expected-check --key "{{ key }}"
+---
+id: ce-oem-pcie/aer-errors
+category_id: pcie
+summary: Check that no PCI device reports fatal or non-fatal AER errors
+purpose: |
+  Read the AER error counters of all PCI devices. Fail when a device
+  or a root port reports fatal or non-fatal errors. Correctable errors
+  are reported, but they do not fail the job. The counters count from
+  boot.
+plugin: shell
+estimated_duration: 1
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_pcie_aer == 'True'
+flags:
+  - also-after-suspend
+command: pcie_test.py aer-check

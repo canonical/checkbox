@@ -7,6 +7,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 
 from look_up_xtest import look_up_app
 from pathlib import Path
@@ -144,17 +145,48 @@ def parse_xtest_src(version):
         json.dump(test_cases, fp, indent=4)
 
 
-def _lookup_optee_version():
-    ret = subprocess.run(
-        shlex.split("journalctl -b 0 -g 'optee: (version|revision)'"),
-        capture_output=True,
+# Commands that can print the kernel's "optee: version/revision X.Y" line,
+# in the order they are tried.
+OPTEE_VERSION_SOURCES = (
+    "journalctl -b 0 -g 'optee: (version|revision)'",
+    "dmesg",
+)
+
+
+def _search_optee_version(cmd):
+    """Return the OP-TEE version printed by cmd, or None.
+
+    When there is no match, report the command, its return code and stderr
+    on stderr. Nothing is written to stdout, because the resource jobs parse
+    this script's stdout as records.
+    """
+    try:
+        ret = subprocess.run(shlex.split(cmd), capture_output=True)
+    except OSError as e:
+        print("Cannot run '{}': {}".format(cmd, e), file=sys.stderr)
+        return None
+    match = re.search(
+        r"optee: (version|revision) (\d+.\d+)",
+        ret.stdout.decode("utf-8", errors="replace"),
     )
-    if ret.returncode == 0:
-        match = re.search(
-            r"optee: (version|revision) (\d+.\d+)", ret.stdout.decode("utf-8")
-        )
-        if match:
-            return match.group(2)
+    if match:
+        return match.group(2)
+    print(
+        "No OP-TEE version found by '{}' (return code {}): {}".format(
+            cmd,
+            ret.returncode,
+            ret.stderr.decode("utf-8", errors="replace").strip() or "-",
+        ),
+        file=sys.stderr,
+    )
+    return None
+
+
+def _lookup_optee_version():
+    for cmd in OPTEE_VERSION_SOURCES:
+        version = _search_optee_version(cmd)
+        if version:
+            return version
     return None
 
 

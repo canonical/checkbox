@@ -338,6 +338,127 @@ class IPerfPerfomanceTestTests(unittest.TestCase):
         called_cmd = mock_run.call_args[0][0]
         self.assertIn("-R", called_cmd)
 
+    def make_udp_test(self, **overrides):
+        kwargs = dict(
+            protocol="udp",
+            udp_bandwidth_mbps=100,
+            udp_maximum_loss_percent=1,
+            num_threads=1,
+            iperf3=True,
+        )
+        kwargs.update(overrides)
+        test = self.make_iperf_test(**kwargs)
+        test.iface.max_speed = 0
+        test.run_time = 10
+        return test
+
+    def udp_summary(self, lost=0, total=1000, role="receiver"):
+        return (
+            "[ 5] 0.00-10.00 sec 119 MBytes 100 Mbits/sec 0.100 ms "
+            f"{lost}/{total} (0%) {role}\n"
+        )
+
+    def test_udp_rate_is_shared_and_normal_reverse_commands_are_supported(
+        self,
+    ):
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                test = self.make_udp_test(num_threads=2, reverse=reverse)
+                with patch.object(
+                    test, "find_numa", return_value=-1
+                ), patch.object(test, "find_cores", return_value=[]), patch(
+                    "network.check_output", return_value=self.udp_summary()
+                ) as run:
+                    self.assertIsNone(test.run())
+                commands = [c[0][0] for c in run.call_args_list]
+                self.assertEqual({c[-1] for c in commands}, {"5201", "5202"})
+                for command in commands:
+                    self.assertIn("--udp", command)
+                    self.assertEqual(command[command.index("-b") + 1], "50.0M")
+                    self.assertEqual("-R" in command, reverse)
+                self.assertTrue(
+                    all(c[1]["timeout"] == 40 for c in run.call_args_list)
+                )
+
+    def test_udp_receiver_counters_determine_loss_not_rounded_percentage(self):
+        test = self.make_udp_test(udp_maximum_loss_percent=0.1)
+        for lost, total, expected in (
+            (0, 1000, True),
+            (1, 1000, True),
+            (2, 1000, False),
+            (1, 10000, True),
+            (0, 0, False),
+            (1000, 1000, False),
+            (1001, 1000, False),
+        ):
+            with self.subTest(lost=lost, total=total):
+                test._results = [self.udp_summary(lost, total)]
+                self.assertEqual(test.verify_udp_loss(), expected)
+
+    def test_udp_receiver_summary_with_exponent_percentage_is_parsed(self):
+        test = self.make_udp_test(udp_maximum_loss_percent=1)
+        test._results = [
+            "[  5]   0.00-30.00  sec  3.49 GBytes  1000 Mbits/sec  "
+            "0.001 ms  1/2589712 (3.9e-05%)  receiver\n"
+        ]
+        self.assertTrue(test.verify_udp_loss())
+
+    def test_udp_missing_malformed_or_sender_only_summary_fails(self):
+        test = self.make_udp_test()
+        for output in (
+            "",
+            "not a report",
+            self.udp_summary(role="sender"),
+            self.udp_summary() * 2,
+            self.udp_summary(lost=-1),
+            self.udp_summary().replace("0/1000", "bad/1000"),
+        ):
+            with self.subTest(output=output):
+                test._results = [output]
+                self.assertFalse(test.verify_udp_loss())
+
+    def test_udp_every_worker_must_have_acceptable_loss(self):
+        test = self.make_udp_test(num_threads=2, udp_maximum_loss_percent=1)
+        test._results = [self.udp_summary()]
+        self.assertFalse(test.verify_udp_loss())
+        test._results.append(self.udp_summary(lost=20))
+        self.assertFalse(test.verify_udp_loss())
+
+    def test_udp_failed_worker_cannot_be_hidden_by_successful_worker(self):
+        test = self.make_udp_test(num_threads=2)
+
+        def response(args, **kwargs):
+            if args[-1] == "5201":
+                return self.udp_summary()
+            raise CalledProcessError(1, args, output="unable to connect")
+
+        with patch.object(test, "find_numa", return_value=-1), patch.object(
+            test, "find_cores", return_value=[]
+        ), patch("network.check_output", side_effect=response):
+            self.assertEqual(test.run(), 30)
+
+    def test_udp_timeouts_do_not_accept_partial_receiver_results(self):
+        test = self.make_udp_test()
+        for error in (
+            CalledProcessError(124, "iperf3", output=self.udp_summary()),
+            subprocess.TimeoutExpired("iperf3", 40, output=self.udp_summary()),
+        ):
+            with self.subTest(error=error), patch(
+                "network.check_output", side_effect=error
+            ):
+                self.assertEqual(test.run_one_thread("iperf3", 5201), 124)
+                self.assertEqual(test._results, [])
+
+    def test_udp_cpu_limit_is_applied(self):
+        test = self.make_udp_test(cpu_load_fail_threshold=10)
+        output = self.udp_summary() + (
+            "CPU Utilization: local/sender 99.0% (...)"
+        )
+        with patch.object(test, "find_numa", return_value=-1), patch.object(
+            test, "find_cores", return_value=[]
+        ), patch("network.check_output", return_value=output):
+            self.assertEqual(test.run(), 30)
+
     def test_optimize_num_threads(self):
         test = self.make_iperf_test(num_threads=4)
         orig_run_time = test.run_time
@@ -1069,6 +1190,39 @@ class NetworkTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(mock_benchmark.run.call_count, 1)
 
+    @patch("network.IPerfPerformanceTest")
+    @patch("network.can_ping", return_value=True)
+    def test_run_test_udp_defaults_to_one_worker_without_speed_detection(
+        self, mock_can_ping, mock_iperf_cls
+    ):
+        benchmark = Mock(num_threads=-1, protocol="udp")
+        benchmark.run.return_value = 0
+        mock_iperf_cls.return_value = benchmark
+        args = Namespace(
+            interface="eth0",
+            test_type="iperf",
+            fail_threshold=40,
+            cpu_load_fail_threshold=100,
+            iperf3=True,
+            num_threads=-1,
+            reverse=True,
+            datasize=None,
+            runtime=10,
+            num_runs=1,
+            udp_bandwidth_mbps=100,
+            udp_maximum_loss_percent=0.5,
+        )
+        self.assertEqual(network.run_test(args, "192.168.1.1"), 0)
+        self.assertEqual(benchmark.num_threads, 1)
+        benchmark.optimize_num_threads.assert_not_called()
+        self.assertEqual(mock_iperf_cls.call_args[1]["protocol"], "udp")
+        self.assertEqual(
+            mock_iperf_cls.call_args[1]["udp_bandwidth_mbps"], 100
+        )
+        self.assertEqual(
+            mock_iperf_cls.call_args[1]["udp_maximum_loss_percent"], 0.5
+        )
+
     @patch("network.StressPerformanceTest")
     @patch("network.can_ping")
     def test_run_test_stress(self, mock_can_ping, mock_stress_cls):
@@ -1231,6 +1385,101 @@ class NetworkTests(unittest.TestCase):
             with redirect_stderr(StringIO()):
                 # Should not raise, AttributeError is caught internally.
                 network.interface_info(args)
+
+
+class UDPCommandLineTests(unittest.TestCase):
+    def capture_options(self, options):
+        handler = Mock(__name__="interface_test", return_value=0)
+        with patch("network.interface_test", handler), patch(
+            "sys.argv", ["network.py", "test", "-i", "eth0", *options]
+        ):
+            self.assertEqual(network.main(), 0)
+        return handler.call_args[0][0]
+
+    def test_udp_runtime_defaults_to_60_seconds(self):
+        base = [
+            "-3",
+            "--udp-bandwidth-mbps",
+            "100",
+            "--udp-maximum-loss-percent",
+            "1",
+        ]
+        for options, runtime in (([], 60), (["--runtime", "10"], 10)):
+            with self.subTest(options=options):
+                args = self.capture_options(base + options)
+                self.assertEqual(args.runtime, runtime)
+
+    def test_existing_tcp_option_defaults_are_preserved(self):
+        for options, size in (([], "1"), (["--datasize", "2"], "2")):
+            args = self.capture_options(options)
+            self.assertEqual(args.runtime, 60)
+            self.assertEqual(args.datasize, size)
+            self.assertIsNone(args.udp_bandwidth_mbps)
+
+    def test_valid_udp_options_reach_handler(self):
+        handler = Mock(__name__="interface_test", return_value=0)
+        options = [
+            "network.py",
+            "test",
+            "-i",
+            "eth0",
+            "-3",
+            "--udp-bandwidth-mbps",
+            "100.5",
+            "--udp-maximum-loss-percent",
+            "0",
+            "--reverse",
+            "--dont-toggle-ifaces",
+        ]
+        with patch("network.interface_test", handler), patch(
+            "sys.argv", options
+        ):
+            self.assertEqual(network.main(), 0)
+        args = handler.call_args[0][0]
+        self.assertTrue(args.reverse)
+        self.assertTrue(args.dont_toggle_ifaces)
+        self.assertEqual(args.udp_bandwidth_mbps, 100.5)
+        self.assertEqual(args.udp_maximum_loss_percent, 0)
+
+    def test_incomplete_or_invalid_udp_options_fail_before_network_changes(
+        self,
+    ):
+        valid = [
+            "-3",
+            "--udp-bandwidth-mbps",
+            "100",
+            "--udp-maximum-loss-percent",
+            "1",
+        ]
+        cases = [
+            valid[1:],
+            valid[:3],
+            ["--udp-bandwidth-mbps", "100"],
+            ["--udp-maximum-loss-percent", "1"],
+            valid + ["-t", "stress"],
+            valid + ["--num-threads", "0"],
+            valid + ["--runtime", "0"],
+            valid + ["--num_runs", "0"],
+            valid + ["--runtime", "10", "--datasize", "2"],
+            valid + ["--datasize", "2"],
+        ]
+        for rate in ("0", "-1", "nan", "inf", "bad"):
+            cases.append(valid + ["--udp-bandwidth-mbps=" + rate])
+        for loss in ("-1", "101", "nan", "inf", "bad"):
+            cases.append(valid + ["--udp-maximum-loss-percent=" + loss])
+        for options in cases:
+            with self.subTest(options=options), patch(
+                "network.interface_test"
+            ) as handler, patch(
+                "sys.argv", ["network.py", "test", "-i", "eth0", *options]
+            ), redirect_stderr(
+                StringIO()
+            ), self.assertRaises(
+                SystemExit
+            ) as e:
+                network.main()
+            self.assertEqual(e.exception.code, 2)
+            handler.assert_not_called()
 
 
 class InterfaceClassTest(unittest.TestCase):

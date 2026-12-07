@@ -361,6 +361,7 @@ command:
 
 plugin: shell
 id: after-suspend-miscellanea/oops
+depends: suspend/suspend_advanced_auto
 category_id: com.canonical.plainbox::miscellanea
 estimated_duration: 10.0
 requires: executable.name == 'fwts'

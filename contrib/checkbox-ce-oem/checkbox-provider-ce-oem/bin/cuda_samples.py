@@ -439,8 +439,8 @@ NOT_BUILT_GENERIC = (
     "no built binary for this sample in the cuda-samples tree: the "
     "tree's build did not build it (a build dependency such as OpenGL, "
     "Vulkan or MPI was missing, or the sample does not support this "
-    "platform); the tree has no {} file that gives the exact "
-    "cause".format(NOT_BUILT_REASONS_FILE)
+    "platform); the tree gives no exact cause for this sample in "
+    "{}".format(NOT_BUILT_REASONS_FILE)
 )
 
 

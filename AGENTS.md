@@ -39,9 +39,34 @@ directory (if it exists) for local context, commands, and constraints.
   All Python files must pass `black --check` before merging.
 - Linter: **flake8** (run via `manage.py test` in providers, or as part of
   tox in other components).
-- Type hints are not enforced everywhere, but are welcome for new code.
 - Use `doctest` for simple, well-defined input/output functions.
 - Use the standard `unittest` library for more complex tests.
+
+### Type checking
+
+- New Python code (including test scripts in `providers/*/bin`) should aim
+  for as much type safety as is practical. Annotate every function
+  signature, and try to annotate variables whose type basedpyright cannot
+  infer, i.e. it reports the type as `Any` or (partially) `Unknown` via
+  `reportAny` or `reportUnknown*` diagnostics (e.g. `items = []` or
+  `data = json.loads(...)`). Avoid untyped `dict`/`tuple` blobs where
+  possible (prefer `typing.NamedTuple` or `Enum`), and narrow optional
+  values before use.
+- Use **basedpyright** as the type checker, with `--pythonversion` set to
+  the oldest Python in the component's `tox.ini` `envlist` (e.g.
+  `basedpyright --pythonversion 3.6 path/to/script.py` for `py36`). New
+  code should report no errors. Treat `reportAny` / `reportUnknown*`
+  warnings on a best-effort basis: fix them when a reasonable annotation
+  exists, but leaving some is acceptable when the value is genuinely hard
+  to type (e.g. dynamic JSON or untyped third-party APIs). Reviewers should
+  not block a PR on these warnings alone.
+- When the oldest supported Python is below 3.10, write modern annotations
+  wrapped in quotes (e.g. `x: "list[int] | None"`,
+  `-> "dict[str, str]"`) instead of the deprecated `typing.List`,
+  `typing.Dict`, `typing.Optional`, `typing.Union`, etc. Unquoted
+  `list[int]` (3.9+) or `X | None` (3.10+) fail at runtime on older
+  versions. On Python 3.6, `from __future__ import annotations`,
+  `dataclasses`, and `typing.TypedDict` are also unavailable.
 
 ### Shell scripts
 

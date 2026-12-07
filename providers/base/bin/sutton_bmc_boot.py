@@ -11,7 +11,6 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-
 DEVICE = "/dev/ipmi0"
 IDENTITY_FIELDS = (
     "Device ID",

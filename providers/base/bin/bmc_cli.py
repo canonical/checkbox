@@ -125,13 +125,16 @@ def parse_lan(text, target):
             section[tokens[0].lower()] = tokens[1]
 
     def addresses(section):
-        return [
-            item
-            for key, value in section.items()
-            if re.fullmatch(r"ipv6_(?:static|dynamic)_address(?:_\d+)?", key)
-            and (item := address(value, 6)) is not None
-            and not ipaddress.ip_address(item).is_unspecified
-        ]
+        found = []
+        for key, value in section.items():
+            if re.fullmatch(r"ipv6_(?:static|dynamic)_address(?:_\d+)?", key):
+                item = address(value, 6)
+                if (
+                    item is not None
+                    and not ipaddress.ip_address(item).is_unspecified
+                ):
+                    found.append(item)
+        return found
 
     candidates = []
     for name in sections:
@@ -252,8 +255,9 @@ def command(argv, *, secret=None, fds=(), timeout=60):
         result = subprocess.run(
             argv,
             input=secret,
-            capture_output=True,
-            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
             encoding="utf-8",
             errors="replace",
             pass_fds=fds,
@@ -356,14 +360,14 @@ def freeipmi_session(target, user, password):
             "Credentials use unsupported FreeIPMI config characters "
             "or exceed IPMI length limits"
         )
-    with (
-        tempfile.TemporaryDirectory(prefix="bmc-sdr-") as cache,
-        os.fdopen(os.memfd_create("bmc-freeipmi"), "w+b") as config,
-    ):
-        os.fchmod(config.fileno(), 0o600)
-        config.write(f"username {user}\npassword {password}\n".encode("ascii"))
-        config.flush()
-        yield FreeIPMI(config.fileno(), target, cache)
+    with tempfile.TemporaryDirectory(prefix="bmc-sdr-") as cache:
+        with tempfile.TemporaryFile(mode="w+b", dir="/dev/shm") as config:
+            os.fchmod(config.fileno(), 0o600)
+            config.write(
+                f"username {user}\npassword {password}\n".encode("ascii")
+            )
+            config.flush()
+            yield FreeIPMI(config.fileno(), target, cache)
 
 
 def curl_config(user, password):
@@ -528,11 +532,11 @@ class Redfish:
                 for row in v4
                 if address(row.get("Address"), 4) == self.target
             ]
-            v6_addresses = [
-                value
-                for row in v6
-                if (value := address(row.get("Address"), 6))
-            ]
+            v6_addresses = []
+            for row in v6:
+                value = address(row.get("Address"), 6)
+                if value:
+                    v6_addresses.append(value)
             if len(targets) == 1 or self.target in v6_addresses:
                 ipv4 = targets[0] if targets else v4[0] if len(v4) == 1 else {}
                 dhcp6 = (nic.get("DHCPv6") or {}).get("OperatingMode")
@@ -563,12 +567,11 @@ def link(resource):
 
 
 def ipv6_mode(rows):
-    origins = {
-        row.get("AddressOrigin")
-        for row in rows
-        if (value := address(row.get("Address"), 6))
-        and not ipaddress.ip_address(value).is_link_local
-    }
+    origins = set()
+    for row in rows:
+        value = address(row.get("Address"), 6)
+        if value and not ipaddress.ip_address(value).is_link_local:
+            origins.add(row.get("AddressOrigin"))
     if len(origins) == 1:
         origin = next(iter(origins))
         if origin in {"DHCPv6", "Static", "SLAAC"}:
@@ -842,7 +845,9 @@ def dashboard_main(argv=None, *, prog=None):
                 )
             if args.show_fingerprint:
                 der = peer_certificate(target, args.tls_name)
-                fingerprint = hashlib.sha256(der).digest().hex(":").upper()
+                fingerprint = ":".join(
+                    f"{byte:02X}" for byte in hashlib.sha256(der).digest()
+                )
                 print(f"sha256 Fingerprint={fingerprint}")
                 return 0
             ca_file = args.ca_file
@@ -1352,7 +1357,7 @@ def text(value):
             char if char.isprintable() else " " for char in str(value)
         ).strip()
     if isinstance(value, list):
-        return ", ".join(part for item in value if (part := text(item)))
+        return ", ".join(filter(None, (text(item) for item in value)))
     return ""
 
 
@@ -1480,11 +1485,11 @@ def render_inventory(inventory):
             lines.append(f"  {title}")
             shown = []
             for record in records:
-                values = [
-                    (label, value)
-                    for label in TABLES[title]
-                    if (value := field_value(record, label))
-                ]
+                values = []
+                for label in TABLES[title]:
+                    value = field_value(record, label)
+                    if value:
+                        values.append((label, value))
                 if values:
                     shown.append(values)
             if not shown:

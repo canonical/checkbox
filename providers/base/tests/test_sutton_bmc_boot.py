@@ -1,7 +1,7 @@
 import json
 import subprocess
 import sys
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,7 +10,6 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from sutton_bmc_boot import SnapshotError, capture, main
-
 
 INFO = """Device ID: 32
 Manufacturer ID: 1234
@@ -28,13 +27,14 @@ class SuttonBmcColdBootTests(TestCase):
         self.boot_id.write_text("before\n", encoding="ascii")
 
     def run_capture(self, phase, info=INFO):
-        with (
-            patch("sutton_bmc_boot.DEVICE", "/dev/null"),
-            patch(
-                "sutton_bmc_boot.subprocess.run",
-                return_value=SimpleNamespace(stdout=info),
-            ) as query,
-        ):
+        with ExitStack() as stack:
+            stack.enter_context(patch("sutton_bmc_boot.DEVICE", "/dev/null"))
+            query = stack.enter_context(
+                patch(
+                    "sutton_bmc_boot.subprocess.run",
+                    return_value=SimpleNamespace(stdout=info),
+                )
+            )
             capture(phase, self.share, self.boot_id)
         query.assert_called_once_with(
             [
@@ -115,19 +115,20 @@ class SuttonBmcColdBootTests(TestCase):
 
     def test_warm_reboot_records_chassis_status_both_times(self):
         output = StringIO()
-        with (
-            redirect_stdout(output),
-            patch("sutton_bmc_boot.DEVICE", "/dev/null"),
-            patch(
-                "sutton_bmc_boot.subprocess.run",
-                side_effect=[
-                    SimpleNamespace(stdout=INFO),
-                    SimpleNamespace(stdout="System Power: on\n"),
-                    SimpleNamespace(stdout=INFO),
-                    SimpleNamespace(stdout="System Power: on\n"),
-                ],
-            ) as query,
-        ):
+        with ExitStack() as stack:
+            stack.enter_context(redirect_stdout(output))
+            stack.enter_context(patch("sutton_bmc_boot.DEVICE", "/dev/null"))
+            query = stack.enter_context(
+                patch(
+                    "sutton_bmc_boot.subprocess.run",
+                    side_effect=[
+                        SimpleNamespace(stdout=INFO),
+                        SimpleNamespace(stdout="System Power: on\n"),
+                        SimpleNamespace(stdout=INFO),
+                        SimpleNamespace(stdout="System Power: on\n"),
+                    ],
+                )
+            )
             capture("before", self.share, self.boot_id, case="ipmi-reboot")
             self.boot_id.write_text("after\n", encoding="ascii")
             capture("after", self.share, self.boot_id, case="ipmi-reboot")
@@ -140,7 +141,7 @@ class SuttonBmcColdBootTests(TestCase):
         self.assertEqual(before["system_power"], "on")
         self.assertEqual(before["identity"], after["identity"])
         self.assertEqual(query.call_count, 4)
-        self.assertEqual(query.call_args_list[1].args[0][0], "ipmi-chassis")
+        self.assertEqual(query.call_args_list[1][0][0][0], "ipmi-chassis")
         self.assertIn("Chassis power: on", output.getvalue())
         self.assertIn("Chassis power: on -> on", output.getvalue())
         self.assertIn("ipmi-reboot-before.json", output.getvalue())
@@ -153,32 +154,39 @@ class SuttonBmcColdBootTests(TestCase):
             capture("after", self.share, self.boot_id, case="ipmi-reboot")
 
     def test_warm_reboot_rejects_unexpected_chassis_power(self):
-        with (
-            patch("sutton_bmc_boot.DEVICE", "/dev/null"),
-            patch(
-                "sutton_bmc_boot.subprocess.run",
-                side_effect=[
-                    SimpleNamespace(stdout=INFO),
-                    SimpleNamespace(stdout="System Power: off\n"),
-                ],
-            ),
-        ):
+        with ExitStack() as stack:
+            stack.enter_context(patch("sutton_bmc_boot.DEVICE", "/dev/null"))
+            stack.enter_context(
+                patch(
+                    "sutton_bmc_boot.subprocess.run",
+                    side_effect=[
+                        SimpleNamespace(stdout=INFO),
+                        SimpleNamespace(stdout="System Power: off\n"),
+                    ],
+                )
+            )
             with self.assertRaisesRegex(SnapshotError, "system power on"):
                 capture("before", self.share, self.boot_id, case="ipmi-reboot")
         self.assertFalse((self.share / "ipmi-reboot-before.json").exists())
 
     def test_cli_uses_named_cases(self):
         for case in ("ipmi-cold-boot", "ipmi-reboot"):
-            with (
-                self.subTest(case=case),
-                patch.object(
-                    sys, "argv", ["sutton_bmc_boot.py", case, "after"]
-                ),
-                patch.dict(
-                    "os.environ", {"PLAINBOX_SESSION_SHARE": str(self.share)}
-                ),
-                patch("sutton_bmc_boot.capture") as capture_job,
-            ):
+            with ExitStack() as stack:
+                stack.enter_context(self.subTest(case=case))
+                stack.enter_context(
+                    patch.object(
+                        sys, "argv", ["sutton_bmc_boot.py", case, "after"]
+                    )
+                )
+                stack.enter_context(
+                    patch.dict(
+                        "os.environ",
+                        {"PLAINBOX_SESSION_SHARE": str(self.share)},
+                    )
+                )
+                capture_job = stack.enter_context(
+                    patch("sutton_bmc_boot.capture")
+                )
                 self.assertEqual(main(), 0)
                 capture_job.assert_called_once_with(
                     "after", self.share, case=case

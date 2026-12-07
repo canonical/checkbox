@@ -1,7 +1,7 @@
 import io
 import os
 import subprocess
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -9,7 +9,6 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from sutton_bmc_queries import assess, main, observe, summarize
-
 
 HEADER = (
     "ID | Name | Type | State | Reading | Units | Event | Lower NR | "
@@ -112,17 +111,20 @@ class SuttonBmcQueryTests(TestCase):
 
     def test_suspicious_reading_is_shown_for_tester_decision(self):
         output = io.StringIO()
-        with (
-            patch.dict(os.environ, {"PLAINBOX_SESSION_SHARE": "/tmp"}),
-            patch(
-                "sutton_bmc_queries.observe",
-                return_value=(
-                    [("CPU temp", "96", "C", "above upper_critical 90 C")],
-                    [("DIMM temp", "0", "C", "no BMC thresholds")],
-                ),
-            ),
-            redirect_stdout(output),
-        ):
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch.dict(os.environ, {"PLAINBOX_SESSION_SHARE": "/tmp"})
+            )
+            stack.enter_context(
+                patch(
+                    "sutton_bmc_queries.observe",
+                    return_value=(
+                        [("CPU temp", "96", "C", "above upper_critical 90 C")],
+                        [("DIMM temp", "0", "C", "no BMC thresholds")],
+                    ),
+                )
+            )
+            stack.enter_context(redirect_stdout(output))
             status = main()
         self.assertEqual(status, 0)
         self.assertIn("ALERT: CPU temp: 96 C", output.getvalue())
@@ -132,11 +134,17 @@ class SuttonBmcQueryTests(TestCase):
     def test_identical_repeated_reviews_appear_once_in_output(self):
         output = io.StringIO()
         readings = [("DIMM temp", "0", "C", "no BMC thresholds")] * 16
-        with (
-            patch.dict(os.environ, {"PLAINBOX_SESSION_SHARE": "/tmp"}),
-            patch("sutton_bmc_queries.observe", return_value=([], readings)),
-            redirect_stdout(output),
-        ):
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch.dict(os.environ, {"PLAINBOX_SESSION_SHARE": "/tmp"})
+            )
+            stack.enter_context(
+                patch(
+                    "sutton_bmc_queries.observe",
+                    return_value=([], readings),
+                )
+            )
+            stack.enter_context(redirect_stdout(output))
             self.assertEqual(main(), 0)
         self.assertEqual(output.getvalue().count("REVIEW: DIMM temp"), 1)
         self.assertIn("16 readings", output.getvalue())

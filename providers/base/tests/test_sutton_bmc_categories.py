@@ -1,3 +1,6 @@
+import os
+import subprocess
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
@@ -6,6 +9,7 @@ import yaml
 from plainbox.impl.depmgr import DependencySolver
 from plainbox.impl.exporter import SessionStateExporterBase
 from plainbox.impl.job import JobDefinition
+from plainbox.impl.result import IJobResult
 from plainbox.impl.result import MemoryJobResult
 from plainbox.impl.session import SessionState
 from plainbox.impl.unit.category import CategoryUnit
@@ -15,6 +19,62 @@ class SuttonBmcCategoryTests(TestCase):
     class Exporter(SessionStateExporterBase):
         def dump(self, data, stream):
             pass
+
+    def test_network_restoration_is_runnable_after_failed_query(self):
+        units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"
+        with (units_dir / "jobs.yaml").open(encoding="utf-8") as stream:
+            definitions = {
+                job["id"]: job for job in yaml.safe_load_all(stream)
+            }
+        query_id = "sutton-bmc/ipmi_network_isolation"
+        restore_id = "sutton-bmc/ipmi_network_restoration"
+        self.assertEqual(definitions[restore_id]["plugin"], "manual")
+        self.assertEqual(definitions[restore_id]["after"], [query_id])
+        self.assertEqual(
+            definitions[restore_id]["group"], definitions[query_id]["group"]
+        )
+
+        jobs = [
+            JobDefinition(definitions[job_id])
+            for job_id in (query_id, "sutton-bmc/user_guide", restore_id)
+        ]
+        session = SessionState(jobs)
+        self.assertEqual(session.update_desired_job_list(jobs), [])
+        self.assertEqual(
+            [job.id for job in session.run_list],
+            [query_id, restore_id, "sutton-bmc/user_guide"],
+        )
+        session.update_job_result(
+            jobs[0], MemoryJobResult({"outcome": IJobResult.OUTCOME_FAIL})
+        )
+        self.assertTrue(session.job_state_map[restore_id].can_start())
+
+    def test_network_query_failure_notifies_tester_to_restore(self):
+        units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"
+        with (units_dir / "jobs.yaml").open(encoding="utf-8") as stream:
+            definitions = {
+                job["id"]: job for job in yaml.safe_load_all(stream)
+            }
+        command = definitions["sutton-bmc/ipmi_network_isolation"][
+            "command"
+        ].replace("/dev/ipmi0", "/dev/null")
+        with tempfile.TemporaryDirectory() as temp_dir:
+            for name, status in (("bmc-info", 0), ("ipmi-sensors", 1)):
+                tool = Path(temp_dir) / name
+                tool.write_text("#!/bin/sh\nexit {}\n".format(status))
+                tool.chmod(0o755)
+            env = os.environ.copy()
+            env["PATH"] = temp_dir + os.pathsep + env["PATH"]
+            result = subprocess.run(
+                ["sh", "-c", command],
+                env=env,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                universal_newlines=True,
+            )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ipmi-sensors:", result.stdout)
+        self.assertIn("Restore BMC network", result.stderr)
 
     def test_reboot_baselines_run_next_to_their_comparisons(self):
         units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"
@@ -82,7 +142,7 @@ class SuttonBmcCategoryTests(TestCase):
         categories = units("category.yaml")
         job_by_id = {job["id"]: job for job in job_records}
         plan_ids = plan["include"]
-        self.assertEqual(len(plan_ids), 33)
+        self.assertEqual(len(plan_ids), 34)
         self.assertEqual(set(plan_ids), set(job_by_id))
         self.assertEqual([job["id"] for job in job_records], plan_ids)
         self.assertIn(
@@ -170,7 +230,7 @@ class SuttonBmcCategoryTests(TestCase):
             + ["installation"] * 7
             + ["graphics"] * 5
             + ["remote-control"] * 5
-            + ["in-band-ipmi"] * 3
+            + ["in-band-ipmi"] * 4
             + ["power-management"] * 9
         )
         self.assertEqual(

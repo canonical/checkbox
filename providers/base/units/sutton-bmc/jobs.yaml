@@ -451,20 +451,24 @@ verification: |
 plugin: user-interact-verify
 category_id: in-band-ipmi
 id: sutton-bmc/ipmi_network_isolation
+group: sutton-bmc-ipmi-network-isolation
 user: root
 summary: Check in-band IPMI without BMC management network
 purpose: 'Priority: P1. Requires a supported in-band IPMI configuration.'
 steps: |
   1. Use a web browser to confirm that the BMC is reachable and that
      its information is displayed correctly.
-  2. Pause and prompt the tester to isolate the BMC management network
-     manually, then confirm that the web interface is no longer reachable.
-  3. Automatically run local queries on the DUT through /dev/ipmi0 and
-     save the results. Even if a query fails, still prompt the tester to
-     restore the network.
-  4. Prompt the tester to restore the BMC network, then automatically
-     query the relevant BMC information through the web interface again.
+  2. Ensure you can restore the network manually if Checkbox is
+     interrupted. Isolate the BMC management network and confirm that
+     its web interface is no longer reachable.
+  3. Start the job to run local queries through /dev/ipmi0. On completion
+     or failure, restore the network in the next job immediately. If
+     Checkbox stops, restore it manually before running other tests.
 command: |
+  trap 'printf "%s\n" \
+    "ACTION REQUIRED: Restore BMC network access now." \
+    "Run the next BMC network restoration job to verify web access." \
+    "If Checkbox stops, restore manually before other tests." >&2' EXIT
   if ! test -c /dev/ipmi0; then
     echo "/dev/ipmi0 is not a character device" >&2
     exit 1
@@ -479,9 +483,31 @@ verification: |
   Confirm independent evidence that the BMC management network was
   unreachable during the queries while host and BMC stayed powered.
   All platform-supported read-only queries must succeed locally via
-  /dev/ipmi0 without network credentials, and authorized BMC access
-  must work again after restoration. Do not mark the test as passed
-  if isolation, local access, or restoration cannot be confirmed.
+  /dev/ipmi0 without network credentials. Do not mark this job as
+  passed if isolation or local access cannot be confirmed. Restore
+  and verify web access in the following job regardless of this outcome.
+---
+plugin: manual
+category_id: in-band-ipmi
+id: sutton-bmc/ipmi_network_restoration
+group: sutton-bmc-ipmi-network-isolation
+after:
+  - sutton-bmc/ipmi_network_isolation
+summary: Restore BMC network and verify web access
+purpose: 'Priority: P1. Run even if the in-band IPMI query failed.'
+steps: |
+  1. Restore the BMC management network now, including any cables or
+     network settings changed for the isolation test.
+  2. From the same authorized browser used before isolation, open the
+     BMC web interface and sign in. Confirm the Dashboard is reachable
+     and compare its system identity, firmware, and sensor information
+     with the pre-isolation baseline.
+  3. If access fails, keep the host in a safe state and arrange
+     recovery; do not proceed with other tests until access is restored.
+verification: |
+  Authorized BMC web access works again and the displayed BMC
+  information agrees with the pre-isolation baseline. Do not mark this
+  job as passed until restoration and the web check both succeed.
 ---
 plugin: user-interact-verify
 category_id: power-management

@@ -30,6 +30,7 @@ include:
   - sutton-bmc/freeipmi_tools
   - sutton-bmc/ipmi_queries
   - sutton-bmc/ipmi_network_isolation
+  - sutton-bmc/ipmi_network_restoration
   - sutton-bmc/remote_power_on
   - sutton-bmc/orderly_shutdown
   - sutton-bmc/hard_reset

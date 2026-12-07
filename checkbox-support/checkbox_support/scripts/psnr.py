@@ -90,11 +90,11 @@ def get_average_psnr(
     if total_frame_count == 0:
         raise SystemExit("Error: The count of frame should not be 0")
 
-    psnr_each_frame: "list[np.ndarray]" = []
+    psnr_each_frame: "list[float]" = []
     for _ in range(total_frame_count):
         _, frameReference = capt_refrnc.read()
         _, frameUnderTest = capt_undTst.read()
-        psnr: np.ndarray = cv2.PSNR(frameReference, frameUnderTest)
+        psnr: float = cv2.PSNR(frameReference, frameUnderTest)
         psnr_each_frame.append(psnr)
 
     psnr_array = np.array(psnr_each_frame)

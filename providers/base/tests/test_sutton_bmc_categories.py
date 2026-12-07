@@ -2,10 +2,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
 
+import yaml
 from plainbox.impl.exporter import SessionStateExporterBase
 from plainbox.impl.job import JobDefinition
 from plainbox.impl.result import MemoryJobResult
-from plainbox.impl.secure.rfc822 import load_rfc822_records
 from plainbox.impl.session import SessionState
 from plainbox.impl.unit.category import CategoryUnit
 
@@ -18,15 +18,16 @@ class SuttonBmcCategoryTests(TestCase):
     def test_plan_jobs_have_expected_submission_categories(self):
         units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"
 
-        def records(filename):
+        def units(filename):
             with (units_dir / filename).open(encoding="utf-8") as stream:
-                return [record.data for record in load_rfc822_records(stream)]
+                return list(yaml.safe_load_all(stream))
 
-        plan = records("test-plan.pxu")[0]
-        job_records = records("jobs.pxu")
-        categories = records("category.pxu")
+        self.assertFalse(list(units_dir.glob("*.pxu")))
+        plan = units("test-plan.yaml")[0]
+        job_records = units("jobs.yaml")
+        categories = units("category.yaml")
         job_by_id = {job["id"]: job for job in job_records}
-        plan_ids = plan["include"].splitlines()
+        plan_ids = plan["include"]
         self.assertEqual(len(plan_ids), 33)
         self.assertEqual(set(plan_ids), set(job_by_id))
         self.assertEqual([job["id"] for job in job_records], plan_ids)
@@ -43,7 +44,7 @@ class SuttonBmcCategoryTests(TestCase):
         before = "sutton-bmc/ipmi_pre_cold_boot"
         after = "sutton-bmc/ipmi_cold_boot"
         self.assertEqual(plan_ids.index(after), plan_ids.index(before) + 1)
-        self.assertEqual(job_by_id[after]["after"], before)
+        self.assertEqual(job_by_id[after]["after"], [before])
         self.assertIn(
             "sutton_bmc_boot.py ipmi-cold-boot before",
             job_by_id[before]["command"],
@@ -57,7 +58,7 @@ class SuttonBmcCategoryTests(TestCase):
         self.assertEqual(
             plan_ids.index(warm_after), plan_ids.index(warm_before) + 1
         )
-        self.assertEqual(job_by_id[warm_after]["after"], warm_before)
+        self.assertEqual(job_by_id[warm_after]["after"], [warm_before])
         self.assertIn(
             "sutton_bmc_boot.py ipmi-reboot before",
             job_by_id[warm_before]["command"],
@@ -65,6 +66,18 @@ class SuttonBmcCategoryTests(TestCase):
         self.assertEqual(
             job_by_id[warm_after]["command"],
             "sutton_bmc_boot.py ipmi-reboot after",
+        )
+        self.assertEqual(
+            job_by_id[before]["flags"],
+            ["preserve-locale", "noreturn", "autorestart"],
+        )
+        self.assertEqual(
+            job_by_id["sutton-bmc/dashboard"]["environ"],
+            ["BMC_FINGERPRINT"],
+        )
+        self.assertEqual(
+            job_by_id[before]["requires"],
+            ["rtc.state == 'supported'", "rtc.wakealarm == 'supported'"],
         )
 
         category_names = {
@@ -80,7 +93,7 @@ class SuttonBmcCategoryTests(TestCase):
             [category["id"] for category in categories], list(category_names)
         )
         category_units = [
-            CategoryUnit({"id": category["id"], "name": category["_name"]})
+            CategoryUnit({"id": category["id"], "name": category["name"]})
             for category in categories
         ]
         jobs = [JobDefinition(job_by_id[job_id]) for job_id in plan_ids]

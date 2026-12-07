@@ -41,6 +41,11 @@ purpose: |
 plugin: shell
 category_id: com.canonical.plainbox::stress
 id: stress/cpu_hotplug_stress_ng_test
+group: stress-ng
+after:
+  - stress/store_and_disable_watchdog
+before:
+  - stress/restore_watchdog
 estimated_duration: "300.0"
 imports:
   - from com.canonical.plainbox import manifest

@@ -1,0 +1,1603 @@
+#!/usr/bin/env python3
+"""Display read-only BMC data from the dashboard, inventory, or sensors."""
+
+import argparse
+import getpass
+import hashlib
+import hmac
+import ipaddress
+import json
+import os
+import re
+import shutil
+import socket
+import ssl
+import subprocess
+import sys
+import tempfile
+import warnings
+from collections import Counter
+from contextlib import ExitStack, contextmanager
+from pathlib import Path
+
+
+class QueryError(Exception):
+    """A read-only command or its output could not be used."""
+
+
+NETWORK = (
+    "mac_address",
+    "ipv4_mode",
+    "ipv4_address",
+    "ipv6_mode",
+    "ipv6_address",
+)
+
+
+def present(value):
+    if not value or value.strip().lower() in {"na", "n/a", "unknown", "-"}:
+        return None
+    return value.strip()
+
+
+def keys(text):
+    return {
+        key.strip().lower(): value.strip()
+        for line in text.splitlines()
+        if ":" in line
+        for key, _, value in [line.partition(":")]
+    }
+
+
+def table_rows(text, columns):
+    header = None
+    seen = set()
+    result = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        cells = [cell.strip() for cell in line.split("|")]
+        lower = [cell.lower() for cell in cells]
+        if lower[0] in {"id", "record id"}:
+            header = {}
+            for name, aliases in columns.items():
+                match = next((a for a in aliases if a in lower), None)
+                if match is None:
+                    raise QueryError(f"Missing FreeIPMI column: {name}")
+                header[name] = lower.index(match)
+            continue
+        if re.fullmatch(r"[-+| ]+", line):
+            continue
+        if (
+            header is None
+            or not cells[0].isdigit()
+            or cells[0] in seen
+            or len(cells) <= max(header.values())
+        ):
+            raise QueryError("Incomplete or unexpected FreeIPMI table")
+        seen.add(cells[0])
+        result.append(
+            {
+                "id": cells[0],
+                **{k: present(cells[i]) for k, i in header.items()},
+            }
+        )
+    return result
+
+
+def parse_sensors(text):
+    rows = table_rows(
+        text,
+        {
+            "name": ("name", "sensor name"),
+            "state": ("state", "sensor state"),
+            "reading": ("reading", "sensor reading"),
+            "unit": ("units", "unit"),
+            "event_bitmask": ("event", "events"),
+        },
+    )
+    if not rows or any(row["name"] is None for row in rows):
+        raise QueryError("No complete sensor list was returned")
+    for row in rows:
+        event = row["event_bitmask"]
+        if (
+            row["reading"] is None
+            and row["unit"] is None
+            and event
+            and re.fullmatch(r"(?:0x[0-9a-f]+|[0-9a-f]+h)", event, re.I)
+        ):
+            row["reading"] = event
+    return rows
+
+
+def parse_lan(text, target):
+    sections = {}
+    section = None
+    for line in text.splitlines():
+        tokens = line.strip().split(maxsplit=1)
+        if not tokens or tokens[0].startswith("#"):
+            continue
+        if tokens[0] == "Section" and len(tokens) == 2:
+            section = sections.setdefault(tokens[1].lower(), {})
+        elif tokens[0] == "EndSection":
+            section = None
+        elif section is not None and len(tokens) == 2:
+            section[tokens[0].lower()] = tokens[1]
+
+    def addresses(section):
+        return [
+            item
+            for key, value in section.items()
+            if re.fullmatch(r"ipv6_(?:static|dynamic)_address(?:_\d+)?", key)
+            and (item := address(value, 6)) is not None
+            and not ipaddress.ip_address(item).is_unspecified
+        ]
+
+    candidates = []
+    for name in sections:
+        match = re.fullmatch(r"lan6?_conf(_channel_\d+)?", name)
+        if match and match[1] not in candidates:
+            candidates.append(match[1])
+    matched = []
+    for suffix in candidates:
+        v4 = sections.get("lan_conf" + (suffix or ""), {})
+        v6 = sections.get("lan6_conf" + (suffix or ""), {})
+        ip4 = address(v4.get("ip_address"), 4)
+        ips6 = list(dict.fromkeys(addresses(v6)))
+        if target == ip4 or target in ips6:
+            origin = present(v4.get("ip_address_source"))
+            matched.append(
+                dict(
+                    mac_address=present(v4.get("mac_address")),
+                    ipv4_mode={"Use_DHCP": "DHCP"}.get(origin, origin),
+                    ipv4_address=ip4,
+                    ipv6_mode=None,
+                    ipv6_address=ips6 or None,
+                )
+            )
+    if len(matched) != 1:
+        raise QueryError(
+            "Cannot identify a unique IPMI LAN channel for target"
+        )
+    return matched[0]
+
+
+def address(text, version):
+    try:
+        addr = ipaddress.ip_address(text)
+    except ValueError:
+        return None
+    return str(addr) if addr.version == version else None
+
+
+def sel_summary(before, records, after):
+    fields = keys(before)
+    names = (
+        "number of log entries",
+        "free space remaining",
+        "recent addition timestamp",
+        "recent erase timestamp",
+    )
+    updated = keys(after)
+    if any(fields.get(name) != updated.get(name) for name in names):
+        raise QueryError("SEL changed while reading records")
+    count_text = fields.get(names[0], "")
+    if not count_text.isdecimal():
+        raise QueryError("SEL record count unavailable")
+    count = int(count_text)
+    free = re.fullmatch(r"(\d+) bytes", fields.get(names[1], ""))
+    free_bytes = int(free[1]) if free else None
+    if count == 0 and (
+        not records.strip()
+        or re.fullmatch(r"(?i)no sel entries\.?", records.strip())
+    ):
+        rows = []
+    else:
+        rows = table_rows(records, {"name": ("name", "sensor name")})
+    if len(rows) != count:
+        raise QueryError(
+            f"SEL incomplete: read {len(rows)} of {count} records"
+        )
+    groups = Counter(row["name"] or "Unnamed" for row in rows)
+    occupied = count * 16  # IPMI SEL records each have 16 protocol bytes.
+    # 0xffff means the amount remaining is unspecified.
+    capacity = occupied + (free_bytes or 0)
+    free_known = free_bytes not in (None, 0xFFFF) and capacity > 0
+    return {
+        "record_count": count,
+        "by_sensor_count": dict(groups),
+        "event_share_percent": {
+            name: round(100 * n / count, 2) for name, n in groups.items()
+        },
+        "free_bytes": free_bytes if free_bytes != 0xFFFF else None,
+        "free_space_percent": (
+            round(100 * free_bytes / capacity, 2) if free_known else None
+        ),
+        "dashboard_share_percent": (
+            {
+                name: round(100 * n * 16 / capacity, 2)
+                for name, n in groups.items()
+            }
+            if free_known
+            else None
+        ),
+        "basis": (
+            "Derived from IPMI record counts, 16 bytes per record and "
+            "reported free bytes; OEM grouping/storage accounting may differ."
+        ),
+    }
+
+
+def redfish_path(path, *, allow_query=False):
+    if not isinstance(path, str):
+        raise QueryError("Unexpected Redfish resource link")
+    resource, separator, query = path.partition("?")
+    if (
+        not re.fullmatch(r"/redfish/v1(?:/[A-Za-z0-9_.~-]+)*/?", resource)
+        or any(part in {".", ".."} for part in resource.split("/"))
+        or (
+            separator
+            and (
+                not allow_query
+                or not re.fullmatch(r"[A-Za-z0-9$_.~%=&+,-]{1,2048}", query)
+            )
+        )
+    ):
+        raise QueryError("Unexpected Redfish resource link")
+    return path
+
+
+def command(argv, *, secret=None, fds=(), timeout=60):
+    try:
+        result = subprocess.run(
+            argv,
+            input=secret,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            pass_fds=fds,
+            timeout=timeout,
+            env=dict(os.environ, LC_ALL="C"),
+        )
+    except FileNotFoundError as exc:
+        raise QueryError(f"{argv[0]} not installed or not on PATH") from exc
+    except subprocess.TimeoutExpired as exc:
+        raise QueryError(f"{argv[0]} timed out") from exc
+    except OSError as exc:
+        raise QueryError(f"Could not run {argv[0]}: {exc.strerror}") from exc
+    if result.returncode:
+        error = (result.stdout + result.stderr).lower()
+        if "password invalid" in error or "username invalid" in error:
+            reason = "credentials rejected"
+        elif "privilege" in error:
+            reason = "insufficient privilege"
+        elif "timeout" in error:
+            reason = "connection or session timed out"
+        elif argv[0] == "curl" and result.returncode == 60:
+            reason = "TLS certificate validation failed (use a trusted CA)"
+        elif argv[0] == "curl" and result.returncode == 22:
+            reason = "HTTP request rejected; check Redfish access and support"
+        else:
+            reason = f"exit status {result.returncode}"
+        raise QueryError(f"{argv[0]}: {reason}")
+    return result.stdout
+
+
+class FreeIPMI:
+    def __init__(self, fd, target, cache):
+        self.fd = fd
+        self.target = target
+        self.cache = cache
+
+    def read(self, tool, *options, timeout=60):
+        target = f"[{self.target}]" if ":" in self.target else self.target
+        return command(
+            [
+                tool,
+                "--driver-type=LAN_2_0",
+                f"--config-file=/proc/self/fd/{self.fd}",
+                "--session-timeout=10000",
+                f"--hostname={target}",
+                *options,
+            ],
+            fds=(self.fd,),
+            timeout=timeout,
+        )
+
+    def network_section(self, section):
+        return self.read(
+            "ipmi-config",
+            "--checkout",
+            "--verbose",
+            f"--section={section}",
+        )
+
+    def sensor_output(self, *options):
+        return self.read(
+            "ipmi-sensors",
+            f"--sdr-cache-directory={self.cache}",
+            "--quiet-cache",
+            "--output-sensor-state",
+            *options,
+        )
+
+    def sensors(self):
+        return parse_sensors(self.sensor_output("--output-event-bitmask"))
+
+    def events(self):
+        before = self.read("ipmi-sel", "--info")
+        entries = self.read(
+            "ipmi-sel",
+            f"--sdr-cache-directory={self.cache}",
+            "--quiet-cache",
+            timeout=180,
+        )
+        after = self.read("ipmi-sel", "--info")
+        return sel_summary(before, entries, after)
+
+
+def valid_ipmi_credentials(user, password):
+    return (
+        len(user) <= 16
+        and len(password) <= 20
+        and all(
+            re.fullmatch(r"[!-~]+", value)
+            and not re.search(r"""[#\\'"]""", value)
+            for value in (user, password)
+        )
+    )
+
+
+@contextmanager
+def freeipmi_session(target, user, password):
+    if not valid_ipmi_credentials(user, password):
+        raise QueryError(
+            "Credentials use unsupported FreeIPMI config characters "
+            "or exceed IPMI length limits"
+        )
+    with (
+        tempfile.TemporaryDirectory(prefix="bmc-sdr-") as cache,
+        os.fdopen(os.memfd_create("bmc-freeipmi"), "w+b") as config,
+    ):
+        os.fchmod(config.fileno(), 0o600)
+        config.write(f"username {user}\npassword {password}\n".encode("ascii"))
+        config.flush()
+        yield FreeIPMI(config.fileno(), target, cache)
+
+
+def curl_config(user, password):
+    if ":" in user or any(
+        ord(char) < 32 or ord(char) == 127 for char in user + password
+    ):
+        raise QueryError(
+            "Credentials contain characters unsupported by curl Basic auth"
+        )
+    value = f"{user}:{password}".replace("\\", "\\\\").replace('"', '\\"')
+    return f'user = "{value}"\n'
+
+
+def validate_tls_name(name):
+    if len(name) > 253 or not all(
+        re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label, re.I)
+        for label in name.split(".")
+    ):
+        raise QueryError("--tls-name must be a DNS name from the certificate")
+    return name
+
+
+def peer_certificate(target, tls_name):
+    # This connection only retrieves the public certificate, never credentials.
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        with socket.create_connection((target, 443), timeout=10) as conn:
+            with context.wrap_socket(
+                conn, server_hostname=tls_name or target
+            ) as tls:
+                return tls.getpeercert(binary_form=True)
+    except OSError as exc:
+        raise QueryError(f"Unable to read BMC TLS certificate: {exc}") from exc
+
+
+def verified_pem(target, tls_name, fingerprint):
+    match = re.fullmatch(
+        r"(?:sha256[ \t]+fingerprint[ \t]*=[ \t]*)?"
+        r"([0-9a-f]{64}|(?:[0-9a-f]{2}:){31}[0-9a-f]{2})",
+        fingerprint.strip(),
+        re.IGNORECASE | re.ASCII,
+    )
+    if not match:
+        raise QueryError(
+            "Expected a SHA-256 certificate fingerprint or OpenSSL output line"
+        )
+    expected = match[1].replace(":", "").lower()
+    der = peer_certificate(target, tls_name)
+    actual = hashlib.sha256(der).hexdigest()
+    if not hmac.compare_digest(actual, expected):
+        raise QueryError(
+            "BMC certificate fingerprint mismatch; credentials were not sent"
+        )
+    return ssl.DER_cert_to_PEM_cert(der)
+
+
+def certificate_file(cleanup, target, tls_name, fingerprint):
+    pem = verified_pem(target, tls_name, fingerprint)
+    directory = cleanup.enter_context(
+        tempfile.TemporaryDirectory(prefix="bmc-cert-")
+    )
+    path = Path(directory) / "certificate.pem"
+    path.write_text(pem, encoding="ascii")
+    return str(path)
+
+
+def read_password(from_stdin):
+    if from_stdin:
+        print(
+            "Password (input may be echoed):",
+            file=sys.stderr,
+            flush=True,
+        )
+        return input()
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", getpass.GetPassWarning)
+        return getpass.getpass("Password: ")
+
+
+class Redfish:
+    def __init__(self, target, user, password, ca_file, tls_name=None):
+        self.target = target
+        self.tls_name = validate_tls_name(tls_name) if tls_name else None
+        self.address = f"[{target}]" if ":" in target else target
+        self.origin = f"https://{self.tls_name or self.address}"
+        self.credentials = curl_config(user, password)
+        self.ca_file = ca_file
+
+    def get(self, path, *, allow_query=False):
+        argv = [
+            "curl",
+            "--disable",
+            "--config",
+            "-",
+            "--silent",
+            "--show-error",
+            "--fail",
+            "--basic",
+            "--noproxy",
+            "*",
+            "--globoff",
+            "--proto",
+            "=https",
+            "--connect-timeout",
+            "5",
+            "--max-time",
+            "12",
+            "--max-filesize",
+            "2097152",
+            "--header",
+            "Accept: application/json",
+        ]
+        if self.ca_file:
+            argv.extend(["--cacert", self.ca_file])
+        if self.tls_name:
+            argv.extend(["--resolve", f"{self.tls_name}:443:{self.address}"])
+        argv.append(self.origin + redfish_path(path, allow_query=allow_query))
+        try:
+            data = json.loads(
+                command(argv, secret=self.credentials, timeout=15)
+            )
+        except json.JSONDecodeError as exc:
+            raise QueryError("Redfish did not return valid JSON") from exc
+        if not isinstance(data, dict):
+            raise QueryError("Unexpected Redfish response")
+        return data
+
+    def members(self, path):
+        collection = self.get(path)
+        members = collection.get("Members")
+        if (
+            not isinstance(members, list)
+            or not 1 <= len(members) <= 16
+            or collection.get("Members@odata.nextLink")
+        ):
+            raise QueryError(
+                "Redfish collection is empty, paginated or too large"
+            )
+        return [self.get(link(member)) for member in members]
+
+    def manager(self):
+        managers = self.members("/redfish/v1/Managers")
+        controllers = [m for m in managers if m.get("ManagerType") == "BMC"]
+        if len(controllers) == 1:
+            return controllers[0]
+        if len(managers) == 1 and not managers[0].get("ManagerType"):
+            return managers[0]
+        raise QueryError("Cannot identify a unique Redfish BMC manager")
+
+    def network(self, manager):
+        interfaces = self.members(link(manager.get("EthernetInterfaces")))
+        matches = []
+        for nic in interfaces:
+            if nic.get("InterfaceEnabled") is False:
+                continue
+            v4 = nic.get("IPv4Addresses") or []
+            v6 = nic.get("IPv6Addresses") or []
+            targets = [
+                row
+                for row in v4
+                if address(row.get("Address"), 4) == self.target
+            ]
+            v6_addresses = [
+                value
+                for row in v6
+                if (value := address(row.get("Address"), 6))
+            ]
+            if len(targets) == 1 or self.target in v6_addresses:
+                ipv4 = targets[0] if targets else v4[0] if len(v4) == 1 else {}
+                dhcp6 = (nic.get("DHCPv6") or {}).get("OperatingMode")
+                matches.append(
+                    dict(
+                        mac_address=nic.get("MACAddress"),
+                        ipv4_mode=ipv4.get("AddressOrigin"),
+                        ipv4_address=address(ipv4.get("Address"), 4),
+                        ipv6_mode={
+                            "Stateful": "DHCPv6 (Stateful)",
+                            "Stateless": "DHCPv6 (Stateless)",
+                        }.get(dhcp6)
+                        or ipv6_mode(v6),
+                        ipv6_address=v6_addresses or None,
+                    )
+                )
+        if len(matches) != 1:
+            raise QueryError(
+                "Cannot identify a unique Redfish interface for target"
+            )
+        return matches[0]
+
+
+def link(resource):
+    if not isinstance(resource, dict):
+        raise QueryError("Redfish resource link missing")
+    return redfish_path(resource.get("@odata.id"))
+
+
+def ipv6_mode(rows):
+    origins = {
+        row.get("AddressOrigin")
+        for row in rows
+        if (value := address(row.get("Address"), 6))
+        and not ipaddress.ip_address(value).is_link_local
+    }
+    if len(origins) == 1:
+        origin = next(iter(origins))
+        if origin in {"DHCPv6", "Static", "SLAAC"}:
+            return origin
+    return None
+
+
+def collect(
+    target, user, password, ca_file=None, ipmi_only=False, *, tls_name=None
+):
+    result = {
+        "target": target,
+        "firmware": {"version": None, "build_time": None},
+        "network": dict.fromkeys(NETWORK),
+        "sensors": None,
+        "event_log": None,
+        "sources": {},
+        "diagnostics": {},
+    }
+
+    def query(label, call):
+        try:
+            return call()
+        except QueryError as exc:
+            result["diagnostics"][label] = str(exc)
+            return None
+
+    def update(section, readings, source):
+        for name, value in readings.items():
+            if value is not None and result[section][name] is None:
+                result[section][name] = value
+                result["sources"][f"{section}.{name}"] = source
+
+    if not any(
+        shutil.which(tool)
+        for tool in ("bmc-info", "ipmi-config", "ipmi-sensors", "ipmi-sel")
+    ):
+        result["diagnostics"]["FreeIPMI"] = (
+            "FreeIPMI commands not on PATH; on Ubuntu run "
+            "'sudo apt install freeipmi-tools' on the collection machine"
+        )
+    elif not valid_ipmi_credentials(user, password):
+        result["diagnostics"]["FreeIPMI"] = (
+            "Credentials use unsupported FreeIPMI config characters "
+            "or exceed IPMI length limits"
+        )
+    else:
+        with freeipmi_session(target, user, password) as ipmi:
+            info = query("bmc-info", lambda: keys(ipmi.read("bmc-info")))
+            if info is not None:
+                update(
+                    "firmware",
+                    {"version": present(info.get("firmware revision"))},
+                    "bmc-info (IPMI revision)",
+                )
+            if (
+                result["diagnostics"].get("bmc-info")
+                != "bmc-info: credentials rejected"
+            ):
+                lan4 = query(
+                    "ipmi-config IPv4",
+                    lambda: ipmi.network_section("Lan_Conf"),
+                )
+                lan6 = query(
+                    "ipmi-config IPv6",
+                    lambda: ipmi.network_section("Lan6_Conf"),
+                )
+                target_lan = (
+                    lan4 if ipaddress.ip_address(target).version == 4 else lan6
+                )
+                if target_lan:
+                    update(
+                        "network",
+                        query(
+                            "IPMI LAN channel",
+                            lambda: parse_lan(
+                                "\n".join(filter(None, (lan4, lan6))), target
+                            ),
+                        )
+                        or {},
+                        "ipmi-config",
+                    )
+                for field, tool, call in (
+                    ("sensors", "ipmi-sensors", ipmi.sensors),
+                    ("event_log", "ipmi-sel", ipmi.events),
+                ):
+                    result[field] = query(tool, call)
+                    if result[field] is not None:
+                        result["sources"][field] = tool
+
+    if not ipmi_only:
+        redfish = query(
+            "Redfish credentials",
+            lambda: Redfish(target, user, password, ca_file, tls_name),
+        )
+        manager = (
+            query("Redfish manager", redfish.manager) if redfish else None
+        )
+        if manager:
+            # Redfish Manager firmware version can include revision components
+            # that the IPMI Get Device ID response cannot express.
+            if manager.get("FirmwareVersion"):
+                result["firmware"]["version"] = None
+            update(
+                "firmware",
+                {
+                    "version": manager.get("FirmwareVersion"),
+                    "build_time": manager.get("BuildTime"),
+                },
+                "Redfish Manager",
+            )
+            if any(value is None for value in result["network"].values()):
+                update(
+                    "network",
+                    query(
+                        "Redfish EthernetInterfaces",
+                        lambda: redfish.network(manager),
+                    )
+                    or {},
+                    "Redfish EthernetInterface",
+                )
+
+    missing = [
+        f"{section}.{field}"
+        for section in ("firmware", "network")
+        for field, value in result[section].items()
+        if value is None and (section, field) != ("firmware", "build_time")
+    ]
+    for section in ("sensors", "event_log"):
+        if result[section] is None:
+            missing.append(section)
+    if (
+        result["event_log"] is not None
+        and result["event_log"]["free_space_percent"] is None
+    ):
+        missing.append("event_log.free_space_percent")
+    result["unavailable"] = missing
+    return result
+
+
+def display_text(value):
+    if not isinstance(value, (str, int, float)):
+        return ""
+    return "".join(
+        char if char.isprintable() else " " for char in str(value)
+    ).strip()
+
+
+def render_dashboard(result):
+    lines = ["Dashboard"]
+    missing = "Information Not Available"
+    for title, section, fields in (
+        (
+            "Firmware Information",
+            "firmware",
+            (("Firmware version", "version"), ("Build Time", "build_time")),
+        ),
+        (
+            "Network Information",
+            "network",
+            (
+                ("MAC Address", "mac_address"),
+                ("V4 Network Mode", "ipv4_mode"),
+                ("IPv4 Address", "ipv4_address"),
+                ("V6 Network Mode", "ipv6_mode"),
+                ("IPv6 Address", "ipv6_address"),
+            ),
+        ),
+    ):
+        lines.extend(("", title))
+        width = max(len(label) for label, _ in fields) + 1
+        for label, key in fields:
+            value = result[section].get(key)
+            if key == "ipv6_address" and isinstance(value, list):
+                value = ", ".join(filter(None, map(display_text, value)))
+            lines.append(
+                f"  {label + ':':<{width}}  {display_text(value) or '-'}"
+            )
+
+    lines.extend(("", "Sensor Monitoring"))
+    if result["sensors"]:
+        rows = [("Status", "Sensor Name", "Reading")]
+        for sensor in result["sensors"]:
+            reading = display_text(sensor.get("reading"))
+            unit = display_text(sensor.get("unit"))
+            if reading and unit:
+                reading = f"{reading} {unit}"
+            rows.append(
+                (
+                    display_text(sensor.get("state")) or "-",
+                    display_text(sensor.get("name")) or "-",
+                    reading or "-",
+                )
+            )
+        status_width = max(len(state) for state, _, _ in rows)
+        name_width = max(len(name) for _, name, _ in rows)
+        lines.extend(
+            f"  {state:<{status_width}}  {name:<{name_width}}  {reading}"
+            for state, name, reading in rows
+        )
+    else:
+        lines.append(f"  {missing}")
+
+    lines.extend(("", "Event Log"))
+    event_log = result["event_log"] or {}
+    shares = (event_log.get("dashboard_share_percent") or {}).items()
+    lines.extend(
+        f"  {display_text(name)} ({percent:.2f}%)" for name, percent in shares
+    )
+    free = event_log.get("free_space_percent")
+    if free is not None:
+        lines.append(f"  Free Space ({free:.2f}%)")
+    elif not shares:
+        lines.append(f"  {missing}")
+    return "\n".join(lines)
+
+
+def dashboard_main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=(
+            "Collect Dashboard-equivalent BMC data without visiting "
+            "the Web UI."
+        ),
+    )
+    trust = parser.add_mutually_exclusive_group()
+    trust.add_argument(
+        "--ca-file", help="Trusted CA certificate PEM for Redfish"
+    )
+    trust.add_argument(
+        "--certificate-sha256",
+        help=(
+            "Independently verified SHA-256 fingerprint of a self-signed "
+            "BMC certificate (hex or full OpenSSL output line)"
+        ),
+    )
+    trust.add_argument(
+        "--show-fingerprint",
+        action="store_true",
+        help="Print the presented certificate's SHA-256 fingerprint and exit",
+    )
+    parser.add_argument(
+        "--tls-name",
+        help="Certificate DNS name; connect directly to the entered BMC IP",
+    )
+    parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read password from stdin (launcher input may be echoed)",
+    )
+    parser.add_argument(
+        "--ipmi-only", action="store_true", help="Do not query Redfish"
+    )
+    args = parser.parse_args(argv)
+    if args.ipmi_only and (
+        args.ca_file
+        or args.certificate_sha256
+        or args.show_fingerprint
+        or args.tls_name
+    ):
+        parser.error("TLS options cannot be used with --ipmi-only")
+    try:
+        if args.tls_name:
+            validate_tls_name(args.tls_name)
+        with ExitStack() as cleanup:
+            print("BMC IP:", file=sys.stderr, flush=True)
+            target = str(ipaddress.ip_address(input().strip()))
+            if "%" in target:
+                raise ValueError(
+                    "use a routable IP without a scope identifier"
+                )
+            if args.show_fingerprint:
+                der = peer_certificate(target, args.tls_name)
+                fingerprint = hashlib.sha256(der).digest().hex(":").upper()
+                print(f"sha256 Fingerprint={fingerprint}")
+                return 0
+            ca_file = args.ca_file
+            if args.certificate_sha256:
+                ca_file = certificate_file(
+                    cleanup, target, args.tls_name, args.certificate_sha256
+                )
+            print("Username:", file=sys.stderr, flush=True)
+            user = input().strip()
+            password = read_password(args.password_stdin)
+            if not user or not password:
+                raise ValueError("username and password must not be empty")
+            result = collect(
+                target,
+                user,
+                password,
+                ca_file,
+                args.ipmi_only,
+                tls_name=args.tls_name,
+            )
+    except (
+        ValueError,
+        EOFError,
+        getpass.GetPassWarning,
+        OSError,
+        QueryError,
+    ) as exc:
+        print(f"Cannot collect BMC data: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        return 130
+    print(render_dashboard(result))
+    ipmi_lan_errors = {
+        "ipmi-config IPv4",
+        "ipmi-config IPv6",
+        "IPMI LAN channel",
+    }
+    redfish_recovered_lan = (
+        not result["unavailable"]
+        and any(source in ipmi_lan_errors for source in result["diagnostics"])
+        and any(
+            field.startswith("network.")
+            and source == "Redfish EthernetInterface"
+            for field, source in result["sources"].items()
+        )
+    )
+    for source, error in result["diagnostics"].items():
+        if redfish_recovered_lan and source in ipmi_lan_errors:
+            continue
+        prefix = "Warning: " if not result["unavailable"] else ""
+        print(f"{prefix}{source}: {display_text(error)}", file=sys.stderr)
+    return 1 if result["unavailable"] else 0
+
+
+CATEGORIES = (
+    "System",
+    "Processor",
+    "Memory Controller",
+    "BaseBoard",
+    "Power",
+    "Thermal",
+    "PCIE Device",
+    "PCIE Function",
+    "Storage",
+)
+
+
+def relation(resource, name):
+    if name in resource:
+        return resource[name]
+    return (resource.get("Links") or {}).get(name)
+
+
+def items(client, value):
+    if value is None:
+        raise QueryError("No Redfish link exposed")
+
+    def fetch(row):
+        if not isinstance(row, dict):
+            raise QueryError("Unexpected Redfish inventory record")
+        if set(row) <= {"@odata.id", "@odata.type", "@odata.etag"}:
+            return client.get(link(row))
+        return row
+
+    if isinstance(value, list):
+        if len(value) > 1024:
+            raise QueryError("Redfish inventory exceeds 1024 records")
+        return [fetch(row) for row in value]
+
+    path = link(value)
+    page = client.get(path)
+    if "Members" not in page:
+        return [page]
+    count = page.get("Members@odata.count")
+    result = []
+    seen = {path}
+    member_ids = set()
+    while True:
+        members = page.get("Members")
+        if not isinstance(members, list) or len(result) + len(members) > 1024:
+            raise QueryError("Invalid or oversized Redfish collection")
+        for row in members:
+            if not isinstance(row, dict):
+                raise QueryError("Unexpected Redfish collection member")
+            identity = row.get("@odata.id")
+            if identity is not None:
+                identity = redfish_path(identity)
+                if identity in member_ids:
+                    raise QueryError("Duplicate Redfish collection member")
+                member_ids.add(identity)
+            result.append(fetch(row))
+        next_path = page.get("Members@odata.nextLink")
+        if next_path is None:
+            if count is not None and count != len(result):
+                raise QueryError("Incomplete Redfish collection")
+            return result
+        if isinstance(next_path, str) and next_path.startswith("?"):
+            next_path = path + next_path
+        next_path = redfish_path(next_path, allow_query=True)
+        if (
+            next_path.partition("?")[0].rstrip("/") != path.rstrip("/")
+            or next_path in seen
+            or len(seen) >= 32
+        ):
+            raise QueryError("Unexpected or repeated Redfish next page")
+        seen.add(next_path)
+        page = client.get(next_path, allow_query=True)
+
+
+def collect_inventory(client):
+    inventory = dict.fromkeys(CATEGORIES)
+    diagnostics = {}
+
+    def read(label, value):
+        try:
+            return items(client, value)
+        except QueryError as exc:
+            diagnostics[label] = str(exc)
+            return None
+
+    def append(category, row):
+        if inventory[category] is None:
+            inventory[category] = []
+        inventory[category].append(row)
+
+    def attach(category, parent, identity, data):
+        if data is not None:
+            append(category, {parent: identity, "items": data})
+
+    def pcie(parent, identity, resource):
+        label = f"{parent.title()} {identity}"
+        device_link = relation(resource, "PCIeDevices")
+        devices = (
+            read(f"{label} PCIE Device", device_link)
+            if device_link is not None
+            else None
+        )
+        attach("PCIE Device", parent, identity, devices)
+        direct = relation(resource, "PCIeFunctions")
+        if direct is not None:
+            data = read(f"{label} PCIE Function", direct)
+            attach("PCIE Function", parent, identity, data)
+            if data is not None:
+                return
+        if devices == []:
+            attach("PCIE Function", parent, identity, [])
+        for device in devices or []:
+            did = device.get("Id") or device.get("@odata.id")
+            data = read(
+                f"{label} PCIE Device {did} functions",
+                relation(device, "PCIeFunctions"),
+            )
+            if data is not None:
+                append(
+                    "PCIE Function",
+                    {parent: identity, "device": did, "items": data},
+                )
+
+    root = client.get("/redfish/v1/")
+    systems = read("Systems", root.get("Systems"))
+    inventory["System"] = systems
+    for system in systems or []:
+        sid = system.get("Id") or system.get("@odata.id")
+        for category, key in (
+            ("Processor", "Processors"),
+            ("Memory Controller", "Memory"),
+        ):
+            data = read(f"System {sid} {category}", relation(system, key))
+            attach(category, "system", sid, data)
+
+        pcie("system", sid, system)
+
+        storage = read(f"System {sid} Storage", relation(system, "Storage"))
+        if storage == []:
+            attach("Storage", "system", sid, storage)
+        for entry in storage or []:
+            eid = entry.get("Id") or entry.get("@odata.id")
+            drives = relation(entry, "Drives")
+            controllers = relation(entry, "Controllers")
+            if controllers is None:
+                controllers = entry.get("StorageControllers")
+            append(
+                "Storage",
+                {
+                    "system": sid,
+                    "storage": entry,
+                    "drives": (
+                        read(f"Storage {eid} drives", drives)
+                        if drives is not None
+                        else None
+                    ),
+                    "controllers": (
+                        read(f"Storage {eid} controllers", controllers)
+                        if controllers is not None
+                        else None
+                    ),
+                },
+            )
+
+    managers = read("Managers", root.get("Managers"))
+    for manager in managers or []:
+        mid = manager.get("Id") or manager.get("@odata.id")
+        append(
+            "BaseBoard",
+            {
+                "bmc": manager,
+                "network_interfaces": read(
+                    f"Manager {mid} network interfaces",
+                    relation(manager, "EthernetInterfaces"),
+                ),
+            },
+        )
+
+    chassis = read("Chassis", root.get("Chassis"))
+    chassis_pcie_fallback = (
+        inventory["PCIE Device"] is None or inventory["PCIE Function"] is None
+    )
+    for enclosure in chassis or []:
+        cid = enclosure.get("Id") or enclosure.get("@odata.id")
+        if chassis_pcie_fallback:
+            pcie("chassis", cid, enclosure)
+        for category, modern, parts in (
+            (
+                "Power",
+                "PowerSubsystem",
+                ("PowerSupplies", "PowerDistribution"),
+            ),
+            ("Thermal", "ThermalSubsystem", ("Fans", "ThermalMetrics")),
+        ):
+            modern_link = relation(enclosure, modern)
+            legacy_link = relation(enclosure, category)
+            if legacy_link is None and modern_link is None:
+                diagnostics[f"Chassis {cid} {category}"] = (
+                    "No Redfish link exposed"
+                )
+            if legacy_link is not None:
+                attach(
+                    category,
+                    "chassis",
+                    cid,
+                    read(f"Chassis {cid} {category}", legacy_link),
+                )
+            if modern_link is not None:
+                data = read(f"Chassis {cid} {modern}", modern_link)
+                if data is not None:
+                    for entry in data:
+                        section = {"chassis": cid, "subsystem": entry}
+                        for part in parts:
+                            linked = relation(entry, part)
+                            if linked is not None:
+                                section[part] = read(
+                                    f"Chassis {cid} {part}", linked
+                                )
+                        append(category, section)
+        sensors = relation(enclosure, "Sensors")
+        if sensors is not None:
+            readings = read(f"Chassis {cid} sensors", sensors)
+            if readings is not None:
+                thermal = [
+                    r
+                    for r in readings
+                    if r.get("ReadingType") in {"Temperature", "Rotational"}
+                ]
+                power = [
+                    r
+                    for r in readings
+                    if r.get("ReadingType")
+                    in {"Power", "Voltage", "Current", "Energy"}
+                ]
+                if thermal:
+                    append("Thermal", {"chassis": cid, "sensors": thermal})
+                if power:
+                    append("Power", {"chassis": cid, "sensors": power})
+    return {
+        "target": client.target,
+        "source": "Redfish",
+        "inventory": inventory,
+        "diagnostics": diagnostics,
+        "unavailable": [
+            category for category, value in inventory.items() if value is None
+        ],
+    }
+
+
+def inventory_main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=(
+            "Display BMC System Inventory using read-only Redfish " "queries."
+        ),
+    )
+    trust = parser.add_mutually_exclusive_group()
+    trust.add_argument("--ca-file", help="Trusted CA certificate PEM")
+    trust.add_argument(
+        "--certificate-sha256",
+        help="Independently verified fingerprint (hex or OpenSSL output line)",
+    )
+    parser.add_argument("--tls-name", help="DNS name on the BMC certificate")
+    parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read password from stdin (launcher input may be echoed)",
+    )
+    args = parser.parse_args(argv)
+    try:
+        if not shutil.which("curl"):
+            raise QueryError("curl not on PATH")
+        if args.tls_name:
+            validate_tls_name(args.tls_name)
+        with ExitStack() as cleanup:
+            print("BMC IP:", file=sys.stderr, flush=True)
+            target = str(ipaddress.ip_address(input().strip()))
+            if "%" in target:
+                raise ValueError(
+                    "use a routable IP without a scope identifier"
+                )
+            ca_file = args.ca_file
+            if args.certificate_sha256:
+                ca_file = certificate_file(
+                    cleanup, target, args.tls_name, args.certificate_sha256
+                )
+            print("Username:", file=sys.stderr, flush=True)
+            user = input().strip()
+            password = read_password(args.password_stdin)
+            if not user or not password:
+                raise ValueError("username and password must not be empty")
+            client = Redfish(target, user, password, ca_file, args.tls_name)
+            result = collect_inventory(client)
+    except (
+        ValueError,
+        EOFError,
+        getpass.GetPassWarning,
+        OSError,
+        QueryError,
+    ) as exc:
+        print(f"Cannot collect BMC inventory: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        return 130
+    print(render_inventory(result["inventory"]))
+    for section, error in result["diagnostics"].items():
+        if error != "No Redfish link exposed":
+            print(f"{section}: {error}", file=sys.stderr)
+    return 1 if result["unavailable"] or result["diagnostics"] else 0
+
+
+TABLES = {
+    "System Info": (
+        "Name Description Model IndicatorLED Manufacturer PowerState "
+        "SerialNumber PartNumber SystemType AssetTag BiosVersion UUID State"
+    ).split(),
+    "Processor Info": (
+        "Id Name Manufacturer MaxSpeedMHz Model ProcessorArchitecture "
+        "ProcessorType Socket EffectiveFamily TotalCores State"
+    ).split(),
+    "Memory Controller Info": [
+        "Id",
+        "Name",
+        "Capacity MiB",
+        "Manufacturer",
+        "Serial Number",
+        "Part Number",
+        "State",
+        "OperatingSpeed Mhz",
+        "Memory Type",
+        "Description",
+        "AllowedSpeed MHz",
+        "Device Locator",
+    ],
+    "Baseboard Info": [
+        "Name",
+        "Description",
+        "FirmwareVersion",
+        "Model",
+        "State",
+        "PowerState",
+    ],
+    "Network Interfaces Info": (
+        "Name MACAddress InterfaceEnabled IPv4Addresses HostName FullDuplex "
+        "PermanentMACAddress WWPN State"
+    ).split(),
+    "Voltage Info": [
+        "Name",
+        "MemberId",
+        "State",
+        "MinReadingRange",
+        "MaxReadingRange",
+    ],
+    "Fan Info": (
+        "Name MemberId PhysicalContext State Reading(RPM) "
+        "MinReadingRange MaxReadingRange"
+    ).split(),
+    "Temperature Info": (
+        "Name MemberId PhysicalContext State Reading(Celsius)"
+    ).split(),
+    "PCIE Device Info": (
+        "Name Description Manufacturer AssetTag DeviceType "
+        "FirmwareVersion State"
+    ).split(),
+    "PCIE Function Info": [
+        "Id",
+        "Name",
+        "Device Linked",
+        "Device Class",
+        "Class Code",
+        "Device Id",
+        "Vendor Id",
+        "Function Id",
+        "Revision Id",
+        "Sub System Id",
+        "Sub System Vendor Id",
+        "State",
+    ],
+    "Storage Drive Info": (
+        "Name SerialNumber Manufacturer Location Protocol Model Revision "
+        "EncryptionStatus MediaType State"
+    ).split(),
+    "Storage Controller Info": (
+        "MemberId SerialNumber Model FirmwareVersion SpeedGbps State"
+    ).split(),
+}
+
+INVENTORY_THRESHOLDS = {
+    "UNR": "UpperNonRecoverable",
+    "UC": "UpperCritical",
+    "UNC": "UpperNonCritical",
+    "LNC": "LowerNonCritical",
+    "LC": "LowerCritical",
+    "LNR": "LowerNonRecoverable",
+}
+
+for table in ("Voltage Info", "Fan Info", "Temperature Info"):
+    TABLES[table].extend(INVENTORY_THRESHOLDS)
+
+ALIASES = {
+    "State": ("Status.State",),
+    "HostName": ("Hostname",),
+    "Capacity MiB": ("CapacityMiB",),
+    "Serial Number": ("SerialNumber",),
+    "Part Number": ("PartNumber",),
+    "OperatingSpeed Mhz": ("OperatingSpeedMhz", "OperatingSpeedMHz"),
+    "Memory Type": ("MemoryDeviceType", "MemoryType"),
+    "AllowedSpeed MHz": ("AllowedSpeedsMHz",),
+    "Device Locator": ("DeviceLocator",),
+    "Device Linked": ("Links.PCIeDevice.Id",),
+    "Device Class": ("DeviceClass",),
+    "Class Code": ("ClassCode",),
+    "Device Id": ("DeviceId",),
+    "Vendor Id": ("VendorId",),
+    "Function Id": ("FunctionId",),
+    "Revision Id": ("RevisionId",),
+    "Sub System Id": ("SubsystemId", "SubSystemId"),
+    "Sub System Vendor Id": ("SubsystemVendorId", "SubSystemVendorId"),
+    "Location": ("PhysicalLocation.PartLocation.ServiceLabel",),
+    "Reading(RPM)": ("ReadingRPM", "SpeedRPM.Reading"),
+    "Reading(Celsius)": ("ReadingCelsius",),
+    **{
+        short: (full, f"Thresholds.{full}.Reading")
+        for short, full in INVENTORY_THRESHOLDS.items()
+    },
+}
+
+
+def get_path(record, path):
+    for key in path.split("."):
+        if not isinstance(record, dict):
+            return None
+        record = record.get(key)
+    return record
+
+
+def rows(value):
+    return (
+        [row for row in value if isinstance(row, dict)]
+        if isinstance(value, list)
+        else []
+    )
+
+
+def text(value):
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, (str, int, float)):
+        return "".join(
+            char if char.isprintable() else " " for char in str(value)
+        ).strip()
+    if isinstance(value, list):
+        return ", ".join(part for item in value if (part := text(item)))
+    return ""
+
+
+def field_value(record, label):
+    if label == "IPv4Addresses" and isinstance(record.get(label), list):
+        return text([row.get("Address") for row in rows(record[label])])
+    for path in (label, *ALIASES.get(label, ())):
+        value = text(get_path(record, path))
+        if value:
+            return value
+    return ""
+
+
+def flatten(groups, key="items"):
+    return [item for group in rows(groups) for item in rows(group.get(key))]
+
+
+def readings(groups, legacy_key, modern_type, unit=None, display_key=None):
+    legacy = [
+        (group.get("chassis"), row)
+        for group in rows(groups)
+        for record in rows(group.get("items"))
+        for row in rows(record.get(legacy_key))
+    ]
+    covered = {chassis for chassis, _ in legacy}
+    modern = []
+    for group in rows(groups):
+        if group.get("chassis") in covered:
+            continue
+        for row in rows(group.get("sensors")):
+            if row.get("ReadingType") != modern_type:
+                continue
+            result = dict(row)
+            if display_key and row.get("ReadingUnits") == unit:
+                result[display_key] = row.get("Reading")
+            modern.append(result)
+    return [row for _, row in legacy] + modern
+
+
+def render_inventory(inventory):
+    baseboard = rows(inventory.get("BaseBoard"))
+    power = inventory.get("Power")
+    thermal = inventory.get("Thermal")
+    panels = [
+        ("System", [("System Info", rows(inventory.get("System")))]),
+        (
+            "Processor",
+            [("Processor Info", flatten(inventory.get("Processor")))],
+        ),
+        (
+            "Memory Controller",
+            [
+                (
+                    "Memory Controller Info",
+                    flatten(inventory.get("Memory Controller")),
+                )
+            ],
+        ),
+        (
+            "BaseBoard",
+            [
+                (
+                    "Baseboard Info",
+                    [
+                        entry["bmc"]
+                        for entry in baseboard
+                        if isinstance(entry.get("bmc"), dict)
+                    ],
+                ),
+                (
+                    "Network Interfaces Info",
+                    flatten(baseboard, "network_interfaces"),
+                ),
+            ],
+        ),
+        ("Power", [("Voltage Info", readings(power, "Voltages", "Voltage"))]),
+        (
+            "Thermal",
+            [
+                (
+                    "Fan Info",
+                    readings(
+                        thermal, "Fans", "Rotational", "RPM", "Reading(RPM)"
+                    )
+                    or flatten(thermal, "Fans"),
+                ),
+                (
+                    "Temperature Info",
+                    readings(
+                        thermal,
+                        "Temperatures",
+                        "Temperature",
+                        "Cel",
+                        "Reading(Celsius)",
+                    ),
+                ),
+            ],
+        ),
+        (
+            "PCIE Device",
+            [("PCIE Device Info", flatten(inventory.get("PCIE Device")))],
+        ),
+        (
+            "PCIE Function",
+            [("PCIE Function Info", flatten(inventory.get("PCIE Function")))],
+        ),
+        (
+            "Storage",
+            [
+                (
+                    "Storage Drive Info",
+                    flatten(inventory.get("Storage"), "drives"),
+                ),
+                (
+                    "Storage Controller Info",
+                    flatten(inventory.get("Storage"), "controllers"),
+                ),
+            ],
+        ),
+    ]
+    lines = ["System Inventory"]
+    for category, tables in panels:
+        lines.extend(("", f"[{category}]"))
+        for title, records in tables:
+            lines.append(f"  {title}")
+            shown = []
+            for record in records:
+                values = [
+                    (label, value)
+                    for label in TABLES[title]
+                    if (value := field_value(record, label))
+                ]
+                if values:
+                    shown.append(values)
+            if not shown:
+                lines.append("    Information Not Available")
+                continue
+            width = max(len(label) for values in shown for label, _ in values)
+            for index, values in enumerate(shown):
+                if index:
+                    lines.append("")
+                for label, value in values:
+                    lines.append(f"    {(label + ':'):<{width + 1}} {value}")
+    return "\n".join(lines)
+
+
+SENSOR_THRESHOLDS = {
+    "lower_non_recoverable": ("lower nr",),
+    "lower_critical": ("lower c",),
+    "lower_non_critical": ("lower nc",),
+    "upper_non_critical": ("upper nc",),
+    "upper_critical": ("upper c",),
+    "upper_non_recoverable": ("upper nr",),
+}
+
+
+def parse_sensor_details(text):
+    rows = table_rows(
+        text,
+        {
+            "name": ("name", "sensor name"),
+            "type": ("type", "sensor type", "sensor group"),
+            "state": ("state", "sensor state"),
+            "reading": ("reading", "sensor reading"),
+            "unit": ("units", "unit"),
+            "event": ("event", "events", "sensor event"),
+            **SENSOR_THRESHOLDS,
+        },
+    )
+    if not rows or any(row["name"] is None for row in rows):
+        raise QueryError("No complete sensor list was returned")
+    for row in rows:
+        row["thresholds"] = {name: row.pop(name) for name in SENSOR_THRESHOLDS}
+    return rows
+
+
+def sensor_main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description=(
+            "Show BMC sensor names, types and readings " "using FreeIPMI."
+        ),
+    )
+    parser.add_argument(
+        "--password-stdin",
+        action="store_true",
+        help="Read password from stdin (launcher input may be echoed)",
+    )
+    args = parser.parse_args(argv)
+    try:
+        if not shutil.which("ipmi-sensors"):
+            raise QueryError(
+                "ipmi-sensors not on PATH; on Ubuntu run "
+                "'sudo apt install freeipmi-tools'"
+            )
+        print("BMC IP:", file=sys.stderr, flush=True)
+        target = str(ipaddress.ip_address(input().strip()))
+        if "%" in target:
+            raise ValueError("use a routable IP without a scope identifier")
+        print("Username:", file=sys.stderr, flush=True)
+        user = input().strip()
+        password = read_password(args.password_stdin)
+        with freeipmi_session(target, user, password) as ipmi:
+            sensors = parse_sensor_details(
+                ipmi.sensor_output("--output-sensor-thresholds")
+            )
+    except (
+        ValueError,
+        EOFError,
+        getpass.GetPassWarning,
+        OSError,
+        QueryError,
+    ) as exc:
+        print(f"Cannot collect BMC sensors: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        return 130
+    result = [
+        {field: sensor[field] for field in ("name", "type", "reading")}
+        for sensor in sensors
+    ]
+    print(json.dumps(result, indent=2, ensure_ascii=False))
+    return 0
+
+
+COMMANDS = {
+    "dashboard": dashboard_main,
+    "inventory": inventory_main,
+    "sensor": sensor_main,
+}
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    parser = argparse.ArgumentParser(
+        prog="bmc_cli.py",
+        description=__doc__,
+        epilog="Run bmc_cli.py COMMAND --help for command-specific options.",
+    )
+    parser.add_argument("command", choices=COMMANDS)
+    command = parser.parse_args(argv[:1]).command
+    return COMMANDS[command](argv[1:], prog=f"{parser.prog} {command}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

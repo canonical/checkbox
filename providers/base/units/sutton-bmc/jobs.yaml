@@ -644,6 +644,7 @@ verification: |
 plugin: shell
 category_id: power-management
 id: sutton-bmc/ipmi_pre_cold_boot
+group: sutton-bmc-ipmi-cold-boot
 user: root
 requires:
   - rtc.state == 'supported'
@@ -671,6 +672,7 @@ estimated_duration: '300'
 plugin: shell
 category_id: power-management
 id: sutton-bmc/ipmi_cold_boot
+group: sutton-bmc-ipmi-cold-boot
 after:
   - sutton-bmc/ipmi_pre_cold_boot
 user: root
@@ -691,6 +693,7 @@ verification: |
 plugin: shell
 category_id: power-management
 id: sutton-bmc/ipmi_pre_reboot
+group: sutton-bmc-ipmi-reboot
 user: root
 summary: Record local IPMI state and reboot Ubuntu
 purpose: |
@@ -708,6 +711,7 @@ estimated_duration: '180'
 plugin: shell
 category_id: power-management
 id: sutton-bmc/ipmi_reboot
+group: sutton-bmc-ipmi-reboot
 after:
   - sutton-bmc/ipmi_pre_reboot
 user: root

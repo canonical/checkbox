@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest import TestCase
 
 import yaml
+from plainbox.impl.depmgr import DependencySolver
 from plainbox.impl.exporter import SessionStateExporterBase
 from plainbox.impl.job import JobDefinition
 from plainbox.impl.result import MemoryJobResult
@@ -14,6 +15,59 @@ class SuttonBmcCategoryTests(TestCase):
     class Exporter(SessionStateExporterBase):
         def dump(self, data, stream):
             pass
+
+    def test_reboot_baselines_run_next_to_their_comparisons(self):
+        units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"
+        with (units_dir / "jobs.yaml").open(encoding="utf-8") as stream:
+            definitions = {
+                job["id"]: job for job in yaml.safe_load_all(stream)
+            }
+
+        cold_before = "sutton-bmc/ipmi_pre_cold_boot"
+        cold_after = "sutton-bmc/ipmi_cold_boot"
+        warm_before = "sutton-bmc/ipmi_pre_reboot"
+        warm_after = "sutton-bmc/ipmi_reboot"
+        self.assertEqual(
+            definitions[cold_before]["group"],
+            definitions[cold_after]["group"],
+        )
+        self.assertEqual(
+            definitions[warm_before]["group"],
+            definitions[warm_after]["group"],
+        )
+        self.assertNotEqual(
+            definitions[cold_before]["group"],
+            definitions[warm_before]["group"],
+        )
+        for before, after in (
+            (cold_before, cold_after),
+            (warm_before, warm_after),
+        ):
+            self.assertEqual(definitions[after]["after"], [before])
+
+        selected = [
+            cold_before,
+            "sutton-bmc/user_guide",
+            cold_after,
+            warm_before,
+            "sutton-bmc/ast_driver",
+            warm_after,
+        ]
+        # RTC resources are outside this selection; keep the ordering edges.
+        jobs = [
+            JobDefinition(
+                {
+                    key: value
+                    for key, value in definitions[job_id].items()
+                    if key != "requires"
+                }
+            )
+            for job_id in selected
+        ]
+        ordered = DependencySolver.resolve_dependencies(jobs)
+        ids = [job.id for job in ordered]
+        self.assertEqual(ids.index(cold_after), ids.index(cold_before) + 1)
+        self.assertEqual(ids.index(warm_after), ids.index(warm_before) + 1)
 
     def test_plan_jobs_have_expected_submission_categories(self):
         units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"

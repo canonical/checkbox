@@ -64,7 +64,7 @@ class SuttonBmcCategoryTests(TestCase):
                 tool.write_text("#!/bin/sh\nexit {}\n".format(status))
                 tool.chmod(0o755)
             env = os.environ.copy()
-            env["PATH"] = temp_dir + os.pathsep + env["PATH"]
+            env["PATH"] = temp_dir + os.pathsep + os.defpath
             result = subprocess.run(
                 ["sh", "-c", command],
                 env=env,

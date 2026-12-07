@@ -1,7 +1,8 @@
 import json
+import os
 import subprocess
 import sys
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -83,6 +84,26 @@ class SuttonBmcColdBootTests(TestCase):
     def test_missing_baseline_rejected(self):
         with self.assertRaises(SnapshotError):
             self.run_capture("after")
+
+    def test_corrupt_or_incomplete_preboot_snapshot_is_rejected(self):
+        baseline = self.share / "ipmi-cold-boot-before.json"
+        for data in ("not JSON", '{"boot_id": "before"}'):
+            with self.subTest(data=data):
+                baseline.write_text(data, encoding="utf-8")
+                with self.assertRaisesRegex(SnapshotError, "Invalid"):
+                    self.run_capture("after")
+
+    def test_preboot_requires_character_device_and_host_boot_id(self):
+        with patch("sutton_bmc_boot.DEVICE", str(self.share)):
+            with self.assertRaisesRegex(
+                SnapshotError, "not a character device"
+            ):
+                capture("before", self.share, self.boot_id)
+        self.boot_id.write_text("\n", encoding="ascii")
+        with patch("sutton_bmc_boot.DEVICE", "/dev/null"):
+            with self.assertRaisesRegex(SnapshotError, "No host boot ID"):
+                capture("before", self.share, self.boot_id)
+        self.assertFalse((self.share / "ipmi-cold-boot-before.json").exists())
 
     def test_same_boot_rejected(self):
         self.run_capture("before")
@@ -169,6 +190,22 @@ class SuttonBmcColdBootTests(TestCase):
                 capture("before", self.share, self.boot_id, case="ipmi-reboot")
         self.assertFalse((self.share / "ipmi-reboot-before.json").exists())
 
+    def test_warm_reboot_requires_chassis_status_output(self):
+        with ExitStack() as stack:
+            stack.enter_context(patch("sutton_bmc_boot.DEVICE", "/dev/null"))
+            stack.enter_context(
+                patch(
+                    "sutton_bmc_boot.subprocess.run",
+                    side_effect=[
+                        SimpleNamespace(stdout=INFO),
+                        SimpleNamespace(stdout="\n"),
+                    ],
+                )
+            )
+            with self.assertRaisesRegex(SnapshotError, "no chassis status"):
+                capture("before", self.share, self.boot_id, case="ipmi-reboot")
+        self.assertFalse((self.share / "ipmi-reboot-before.json").exists())
+
     def test_cli_uses_named_cases(self):
         for case in ("ipmi-cold-boot", "ipmi-reboot"):
             with ExitStack() as stack:
@@ -191,3 +228,49 @@ class SuttonBmcColdBootTests(TestCase):
                 capture_job.assert_called_once_with(
                     "after", self.share, case=case
                 )
+
+    def test_cli_reports_missing_session_and_capture_errors(self):
+        stderr = StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(redirect_stderr(stderr))
+            stack.enter_context(
+                patch.object(
+                    sys, "argv", ["sutton_bmc_boot.py", "029", "before"]
+                )
+            )
+            self.assertEqual(main(), 2)
+        self.assertIn("ipmi-cold-boot|ipmi-reboot", stderr.getvalue())
+
+        stderr = StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(redirect_stderr(stderr))
+            stack.enter_context(
+                patch.object(
+                    sys,
+                    "argv",
+                    ["sutton_bmc_boot.py", "ipmi-cold-boot", "before"],
+                )
+            )
+            stack.enter_context(
+                patch.dict(os.environ, {"PLAINBOX_SESSION_SHARE": ""})
+            )
+            self.assertEqual(main(), 2)
+        self.assertIn("PLAINBOX_SESSION_SHARE is not set", stderr.getvalue())
+
+        stderr = StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(redirect_stderr(stderr))
+            stack.enter_context(
+                patch.object(
+                    sys,
+                    "argv",
+                    ["sutton_bmc_boot.py", "ipmi-cold-boot", "after"],
+                )
+            )
+            stack.enter_context(
+                patch.dict(
+                    os.environ, {"PLAINBOX_SESSION_SHARE": str(self.share)}
+                )
+            )
+            self.assertEqual(main(), 1)
+        self.assertIn("pre-boot snapshot", stderr.getvalue())

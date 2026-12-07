@@ -1,7 +1,7 @@
 import io
 import os
 import subprocess
-from contextlib import ExitStack, redirect_stdout
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -40,6 +40,20 @@ class SuttonBmcQueryTests(TestCase):
         self.assertFalse(issues)
         self.assertIn("DIMM temp", "\n".join(summarize(reviews)))
 
+    def test_missing_state_and_nonnumeric_reading_require_review(self):
+        readings = HEADER + sensor("Memory", "N/A", "N/A", "10", "90")
+        issues, reviews = assess(readings)
+        self.assertFalse(issues)
+        self.assertIn("BMC state unavailable", "\n".join(summarize(reviews)))
+        self.assertIn("non-numeric reading", "\n".join(summarize(reviews)))
+
+    def test_below_lower_threshold_is_reported_as_alert(self):
+        issues, reviews = assess(
+            HEADER + sensor("CPU temp", "Nominal", "4", "10", "90")
+        )
+        self.assertEqual(reviews, [])
+        self.assertIn("below lower_non_critical", "\n".join(summarize(issues)))
+
     def test_repeated_readings_have_one_summary_with_range_and_count(self):
         readings = [
             ("CPU temp", "96.00", "C", "above upper_critical 90.00 C"),
@@ -52,6 +66,16 @@ class SuttonBmcQueryTests(TestCase):
                 "above upper_critical 90.00 C)"
             ],
         )
+
+    def test_nonnumeric_readings_are_grouped_without_duplicating_values(self):
+        readings = [
+            ("Memory", value, "", "non-numeric reading")
+            for value in ("N/A", "N/A", "unknown", "bad", "offline")
+        ]
+        summary = summarize(readings)[0]
+        self.assertIn("5 readings", summary)
+        self.assertIn(", ...", summary)
+        self.assertEqual(summary.count("N/A"), 1)
 
     def test_observation_collects_each_sample_and_both_endpoints(self):
         with TemporaryDirectory() as tmp:
@@ -148,3 +172,28 @@ class SuttonBmcQueryTests(TestCase):
             self.assertEqual(main(), 0)
         self.assertEqual(output.getvalue().count("REVIEW: DIMM temp"), 1)
         self.assertIn("16 readings", output.getvalue())
+
+    def test_missing_session_and_collection_failure_are_not_success(self):
+        stderr = io.StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch.dict(os.environ, {"PLAINBOX_SESSION_SHARE": ""})
+            )
+            stack.enter_context(redirect_stderr(stderr))
+            self.assertEqual(main(), 2)
+        self.assertIn("PLAINBOX_SESSION_SHARE is not set", stderr.getvalue())
+        with TemporaryDirectory() as tmp:
+            stderr = io.StringIO()
+            with ExitStack() as stack:
+                stack.enter_context(
+                    patch.dict(os.environ, {"PLAINBOX_SESSION_SHARE": tmp})
+                )
+                stack.enter_context(
+                    patch(
+                        "sutton_bmc_queries.observe",
+                        side_effect=OSError("cannot read BMC"),
+                    )
+                )
+                stack.enter_context(redirect_stderr(stderr))
+                self.assertEqual(main(), 1)
+            self.assertIn("cannot read BMC", stderr.getvalue())

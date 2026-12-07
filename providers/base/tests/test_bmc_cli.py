@@ -20,6 +20,7 @@ from bmc_cli import (
     freeipmi_session,
     inventory_main,
     ipv6_mode,
+    main as bmc_main,
     parse_lan,
     parse_sensor_details,
     parse_sensors,
@@ -28,6 +29,7 @@ from bmc_cli import (
     render_dashboard,
     sel_summary,
     sensor_main,
+    validate_tls_name,
     verified_pem,
 )
 
@@ -89,6 +91,20 @@ class BmcCommandTests(TestCase):
             side_effect=FileNotFoundError("missing"),
         ):
             with self.assertRaisesRegex(QueryError, "not installed"):
+                command(["bmc-info"])
+        with patch(
+            "bmc_cli.subprocess.run",
+            return_value=SimpleNamespace(
+                returncode=1, stdout="", stderr="insufficient privilege"
+            ),
+        ):
+            with self.assertRaisesRegex(QueryError, "insufficient privilege"):
+                command(["bmc-info"])
+        with patch(
+            "bmc_cli.subprocess.run",
+            side_effect=OSError(13, "permission denied"),
+        ):
+            with self.assertRaisesRegex(QueryError, "permission denied"):
                 command(["bmc-info"])
 
     def test_freeipmi_uses_config_fd_without_exposing_credentials_in_argv(
@@ -215,6 +231,11 @@ class BmcProtocolTests(TestCase):
         )
         with self.assertRaisesRegex(QueryError, "unique IPMI LAN channel"):
             parse_lan(output, "192.0.2.3")
+        ambiguous = output.replace(
+            "IP_Address 192.0.2.2", "IP_Address 192.0.2.1"
+        )
+        with self.assertRaisesRegex(QueryError, "unique IPMI LAN channel"):
+            parse_lan(ambiguous, "192.0.2.1")
 
     def test_sensors_require_complete_table_and_preserve_event_readings(self):
         output = (
@@ -227,6 +248,8 @@ class BmcProtocolTests(TestCase):
             parse_sensors("ID | Name\n1 | Chassis Intrusion\n")
         with self.assertRaisesRegex(QueryError, "Incomplete"):
             parse_sensors(output + "2 | missing fields\n")
+        with self.assertRaisesRegex(QueryError, "No complete sensor list"):
+            parse_sensors("ID | Name | State | Reading | Units | Event\n")
 
     def test_sensor_detail_thresholds_are_named(self):
         output = (
@@ -258,6 +281,18 @@ class BmcProtocolTests(TestCase):
             )
         with self.assertRaisesRegex(QueryError, "incomplete"):
             sel_summary(state, "ID | Name\n1 | CPU\n", state)
+        with self.assertRaisesRegex(QueryError, "count unavailable"):
+            sel_summary(
+                state.replace("Entries: 2", "Entries: unavailable"),
+                "ID | Name\n1 | CPU\n2 | CPU\n",
+                state.replace("Entries: 2", "Entries: unavailable"),
+            )
+        empty = state.replace("Entries: 2", "Entries: 0").replace(
+            "32 bytes", "65535 bytes"
+        )
+        summary = sel_summary(empty, "No SEL entries\n", empty)
+        self.assertEqual(summary["record_count"], 0)
+        self.assertIsNone(summary["free_space_percent"])
 
     def test_redfish_paths_reject_cross_origin_and_navigation(self):
         for path in (
@@ -304,6 +339,11 @@ class BmcProtocolTests(TestCase):
                 with patch("bmc_cli.command", return_value=data):
                     with self.assertRaisesRegex(QueryError, reason):
                         client.get("/redfish/v1/")
+        client = Redfish("192.0.2.1", "operator", "secret", "/tmp/bmc-ca.pem")
+        with patch("bmc_cli.command", return_value="{}") as request:
+            self.assertEqual(client.get("/redfish/v1/"), {})
+        self.assertIn("--cacert", request.call_args[0][0])
+        self.assertIn("/tmp/bmc-ca.pem", request.call_args[0][0])
 
     def test_redfish_network_selects_target_and_reports_ipv6_mode(self):
         client = Redfish("192.0.2.1", "operator", "secret", None)
@@ -341,6 +381,25 @@ class BmcProtocolTests(TestCase):
             with self.assertRaisesRegex(QueryError, "unique Redfish"):
                 client.network(manager)
 
+    def test_redfish_network_matches_ipv6_target_and_dhcp_mode(self):
+        client = Redfish("2001:db8::1", "operator", "secret", None)
+        nic = {
+            "IPv4Addresses": [
+                {"Address": "192.0.2.1", "AddressOrigin": "Static"}
+            ],
+            "IPv6Addresses": [
+                {"Address": "2001:db8::1", "AddressOrigin": "DHCPv6"}
+            ],
+            "DHCPv6": {"OperatingMode": "Stateful"},
+        }
+        with patch.object(client, "members", return_value=[nic]):
+            network = client.network(
+                {"EthernetInterfaces": {"@odata.id": "/redfish/v1/NICs"}}
+            )
+        self.assertEqual(network["ipv4_address"], "192.0.2.1")
+        self.assertEqual(network["ipv6_mode"], "DHCPv6 (Stateful)")
+        self.assertEqual(network["ipv6_address"], ["2001:db8::1"])
+
     def test_redfish_manager_rejects_multiple_controller_candidates(self):
         client = Redfish("192.0.2.1", "operator", "secret", None)
         with patch.object(
@@ -368,6 +427,15 @@ class BmcProtocolTests(TestCase):
         ):
             with self.assertRaisesRegex(QueryError, "unique"):
                 client.manager()
+        with patch.object(
+            client,
+            "get",
+            side_effect=[
+                {"Members": [{"@odata.id": "/redfish/v1/Managers/1"}]},
+                {"Id": "1"},
+            ],
+        ):
+            self.assertEqual(client.manager()["Id"], "1")
 
     def test_redfish_manager_rejects_paginated_or_empty_collections(self):
         client = Redfish("192.0.2.1", "operator", "secret", None)
@@ -397,6 +465,21 @@ class BmcProtocolTests(TestCase):
     def test_certificate_fetch_uses_no_credentials_and_reports_socket_error(
         self,
     ):
+        with ExitStack() as stack:
+            socket = stack.enter_context(
+                patch("bmc_cli.socket.create_connection")
+            )
+            ssl_context = stack.enter_context(patch("bmc_cli.ssl.SSLContext"))
+            tls = ssl_context.return_value.wrap_socket.return_value
+            tls.__enter__.return_value.getpeercert.return_value = b"cert"
+            self.assertEqual(
+                peer_certificate("192.0.2.1", "bmc.example.test"), b"cert"
+            )
+        socket.assert_called_once_with(("192.0.2.1", 443), timeout=10)
+        ssl_context.return_value.wrap_socket.assert_called_once_with(
+            socket.return_value.__enter__.return_value,
+            server_hostname="bmc.example.test",
+        )
         with patch(
             "bmc_cli.socket.create_connection",
             side_effect=OSError("offline"),
@@ -420,6 +503,21 @@ class BmcProtocolTests(TestCase):
             with self.subTest(user=user, password=password):
                 with self.assertRaisesRegex(QueryError, "unsupported"):
                     curl_config(user, password)
+
+    def test_tls_name_rejects_invalid_hostnames_before_network_access(self):
+        for name in ("bad/name", "-host.example", "name..example"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(QueryError, "DNS name"):
+                    validate_tls_name(name)
+        stderr = io.StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(redirect_stderr(stderr))
+            certificate = stack.enter_context(
+                patch("bmc_cli.peer_certificate")
+            )
+            self.assertEqual(dashboard_main(["--tls-name", "bad/name"]), 2)
+        certificate.assert_not_called()
+        self.assertIn("DNS name", stderr.getvalue())
 
     def test_fingerprint_mismatch_never_returns_a_trusted_certificate(self):
         digest = hashlib.sha256(b"certificate").hexdigest()
@@ -473,6 +571,34 @@ class BmcPasswordInputTests(TestCase):
             "BMC IP:\nUsername:\nPassword (input may be echoed):\n",
             stderr,
         )
+
+    def test_command_line_dispatches_dashboard_and_returns_its_status(self):
+        output = io.StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("sys.stdin", io.StringIO("192.0.2.1\noperator\npass\n"))
+            )
+            stack.enter_context(redirect_stdout(output))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            collect_job = stack.enter_context(
+                patch(
+                    "bmc_cli.collect",
+                    return_value={
+                        "unavailable": [],
+                        "diagnostics": {},
+                        "sources": {},
+                        "firmware": {"version": "1.2", "build_time": None},
+                        "network": {},
+                        "sensors": None,
+                        "event_log": None,
+                    },
+                )
+            )
+            self.assertEqual(bmc_main(["dashboard", "--password-stdin"]), 0)
+        self.assertIn("Firmware version:", output.getvalue())
+        self.assertIn("1.2", output.getvalue())
+        self.assertNotIn("pass", output.getvalue())
+        self.assertEqual(collect_job.call_args[0][2], "pass")
 
     def test_inventory_reads_password_from_pipe(self):
         with ExitStack() as stack:
@@ -593,8 +719,161 @@ class BmcPasswordInputTests(TestCase):
             self.assertEqual(sensor_main([]), 2)
         self.assertIn("ipmi-sensors not on PATH", stderr.getvalue())
 
+    def test_inventory_and_sensor_failures_are_reported_to_tester(self):
+        stderr = io.StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value=None)
+            )
+            stack.enter_context(redirect_stderr(stderr))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            self.assertEqual(inventory_main([]), 2)
+        self.assertIn("curl not on PATH", stderr.getvalue())
+
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="curl")
+            )
+            stack.enter_context(patch("bmc_cli.Redfish"))
+            stack.enter_context(
+                patch(
+                    "bmc_cli.collect_inventory",
+                    side_effect=QueryError("Redfish is unreachable"),
+                )
+            )
+            status, diagnostic = self.run_with_input(
+                inventory_main,
+                ["--password-stdin"],
+                "192.0.2.1\noperator\npass\n",
+            )
+        self.assertEqual(status, 2)
+        self.assertIn("Redfish is unreachable", diagnostic)
+
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="ipmi-sensors")
+            )
+            session = stack.enter_context(patch("bmc_cli.freeipmi_session"))
+            ipmi = session.return_value.__enter__.return_value
+            ipmi.sensor_output.return_value = "malformed sensor output"
+            status, diagnostic = self.run_with_input(
+                sensor_main,
+                ["--password-stdin"],
+                "192.0.2.1\noperator\npass\n",
+            )
+        self.assertEqual(status, 2)
+        self.assertIn("Cannot collect BMC sensors", diagnostic)
+
+    def test_sensor_cli_presents_parsed_readings_without_credential_echo(self):
+        readings = (
+            "ID | Name | Type | State | Reading | Units | Event | "
+            "Lower NR | Lower C | Lower NC | Upper NC | Upper C | Upper NR\n"
+            "1 | CPU | Temperature | Nominal | 50 | C | N/A | "
+            "10 | 20 | 30 | 70 | 80 | 90\n"
+        )
+        output = io.StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("sys.stdin", io.StringIO("192.0.2.1\noperator\npass\n"))
+            )
+            stack.enter_context(redirect_stdout(output))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="ipmi-sensors")
+            )
+            session = stack.enter_context(patch("bmc_cli.freeipmi_session"))
+            ipmi = session.return_value.__enter__.return_value
+            ipmi.sensor_output.return_value = readings
+            self.assertEqual(sensor_main(["--password-stdin"]), 0)
+        self.assertIn('"name": "CPU"', output.getvalue())
+        self.assertIn('"reading": "50"', output.getvalue())
+        self.assertNotIn("pass", output.getvalue())
+
 
 class BmcDashboardFallbackTests(TestCase):
+    def test_ipmi_and_redfish_fill_complementary_dashboard_fields(self):
+        lan = (
+            "Section Lan_Conf\n"
+            "IP_Address 192.0.2.1\n"
+            "IP_Address_Source Use_DHCP\n"
+            "MAC_Address 00:11:22:33:44:55\n"
+            "EndSection\n"
+        )
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="bmc-info")
+            )
+            session = stack.enter_context(patch("bmc_cli.freeipmi_session"))
+            redfish = stack.enter_context(patch("bmc_cli.Redfish"))
+            ipmi = session.return_value.__enter__.return_value
+            ipmi.read.return_value = "Firmware Revision: 1.00"
+            ipmi.network_section.side_effect = [lan, ""]
+            ipmi.sensors.return_value = [{"name": "CPU"}]
+            ipmi.events.return_value = {"free_space_percent": 50.0}
+            redfish.return_value.manager.return_value = {
+                "FirmwareVersion": "1.00.17",
+                "BuildTime": "2026-01-01",
+            }
+            redfish.return_value.network.return_value = {
+                "ipv6_mode": "SLAAC",
+                "ipv6_address": ["2001:db8::1"],
+            }
+            result = collect("192.0.2.1", "operator", "secret")
+        self.assertEqual(result["unavailable"], [])
+        self.assertEqual(result["diagnostics"], {})
+        self.assertEqual(result["firmware"]["version"], "1.00.17")
+        self.assertEqual(
+            result["sources"]["network.ipv4_address"], "ipmi-config"
+        )
+        self.assertEqual(
+            result["sources"]["network.ipv6_address"],
+            "Redfish EthernetInterface",
+        )
+        self.assertEqual(result["sensors"], [{"name": "CPU"}])
+
+    def test_ipmi_only_reports_missing_tool_without_contacting_redfish(self):
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value=None)
+            )
+            redfish = stack.enter_context(patch("bmc_cli.Redfish"))
+            result = collect("192.0.2.1", "operator", "secret", ipmi_only=True)
+        redfish.assert_not_called()
+        self.assertIn("FreeIPMI", result["diagnostics"])
+        self.assertIn("sensors", result["unavailable"])
+        self.assertIn("event_log", result["unavailable"])
+
+    def test_ipmi_rejected_credentials_do_not_prevent_redfish_fallback(self):
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="bmc-info")
+            )
+            session = stack.enter_context(patch("bmc_cli.freeipmi_session"))
+            redfish = stack.enter_context(patch("bmc_cli.Redfish"))
+            ipmi = session.return_value.__enter__.return_value
+            ipmi.read.side_effect = QueryError(
+                "bmc-info: credentials rejected"
+            )
+            redfish.return_value.manager.return_value = {
+                "FirmwareVersion": "1.00.17"
+            }
+            redfish.return_value.network.return_value = {
+                "mac_address": "00:11:22:33:44:55",
+                "ipv4_mode": "Static",
+                "ipv4_address": "192.0.2.1",
+                "ipv6_mode": "SLAAC",
+                "ipv6_address": ["2001:db8::1"],
+            }
+            result = collect("192.0.2.1", "operator", "secret")
+        ipmi.network_section.assert_not_called()
+        ipmi.sensors.assert_not_called()
+        self.assertEqual(
+            result["diagnostics"]["bmc-info"],
+            "bmc-info: credentials rejected",
+        )
+        self.assertEqual(result["firmware"]["version"], "1.00.17")
+        self.assertIn("sensors", result["unavailable"])
+
     def collect_with_failed_ipmi_lan(self, network):
         def network_section(section):
             if section == "Lan_Conf":

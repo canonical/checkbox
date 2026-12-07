@@ -20,13 +20,13 @@
 # Reference the PSNR algorithm below
 # - https://docs.opencv.org/3.4/d5/dc4/tutorial_video_input_psnr_ssim.html
 
+import argparse
+
 import cv2
 import numpy as np
-import argparse
-from typing import Tuple, List
 
 
-def psnr_args() -> argparse.ArgumentParser:
+def psnr_args() -> argparse.Namespace:
     """
     Create and configure the argument parser for the PSNR calculation script.
 
@@ -52,7 +52,7 @@ def psnr_args() -> argparse.ArgumentParser:
     return parser.parse_args()
 
 
-def _get_frame_resolution(capture) -> Tuple[int, int]:
+def _get_frame_resolution(capture: cv2.VideoCapture) -> "tuple[int, int]":
     return (
         int(capture.get(cv2.CAP_PROP_FRAME_WIDTH)),
         int(capture.get(cv2.CAP_PROP_FRAME_HEIGHT)),
@@ -61,7 +61,7 @@ def _get_frame_resolution(capture) -> Tuple[int, int]:
 
 def get_average_psnr(
     reference_file_path: str, test_file_path: str
-) -> Tuple[float, List[float]]:
+) -> "tuple[np.floating, np.ndarray]":
     """
     Calculate the average PSNR and PSNR for each frame between two files.
     Files can be image or video.
@@ -90,11 +90,11 @@ def get_average_psnr(
     if total_frame_count == 0:
         raise SystemExit("Error: The count of frame should not be 0")
 
-    psnr_each_frame = []
+    psnr_each_frame: "list[np.ndarray]" = []
     for _ in range(total_frame_count):
         _, frameReference = capt_refrnc.read()
         _, frameUnderTest = capt_undTst.read()
-        psnr = cv2.PSNR(frameReference, frameUnderTest)
+        psnr: np.ndarray = cv2.PSNR(frameReference, frameUnderTest)
         psnr_each_frame.append(psnr)
 
     psnr_array = np.array(psnr_each_frame)

@@ -82,7 +82,7 @@ def kill_tree(pid: int):
 #     f: Callable[P, R], timeout_s: int, *args: P.args, **kwargs: P.kwargs
 # ) -> R:
 def run_with_timeout(
-    f: Callable[..., Any], timeout_s: int, *args: Any, **kwargs: Any
+    f: "Callable[..., Any]", timeout_s: int, *args: Any, **kwargs: Any
 ) -> Any:
     """
     Runs a function with the given args and kwargs. If the function doesn't
@@ -181,7 +181,7 @@ def timeout(timeout_s: int):
     function doesn't terminate within the timeout, raises TimeoutError
     """
 
-    def timeout_timeout_s(f: Callable[..., Any]):
+    def timeout_timeout_s(f: "Callable[..., Any]"):
         @wraps(f)
         def _f(*args: Any, **kwargs: Any):
             return run_with_timeout(f, timeout_s, *args, **kwargs)
@@ -192,7 +192,7 @@ def timeout(timeout_s: int):
 
 
 def fake_run_with_timeout(
-    f: Callable[..., Any], timeout_s: int, *args: Any, **kwargs: Any
+    f: "Callable[..., Any]", timeout_s: int, *args: Any, **kwargs: Any
 ):
     return f(*args, **kwargs)
 

@@ -30,7 +30,7 @@ Heuristics for udev.
 """
 
 
-def is_virtual_device(device_file):
+def is_virtual_device(device_file: str):
     """
     Given a device name like /dev/ramX, /dev/sdX or /dev/loopX determine if
     this is a virtual device. Virtual devices are typically uninteresting to
@@ -40,6 +40,6 @@ def is_virtual_device(device_file):
     flaw and showing all the /dev/ram devices by default)
     """
     for part in device_file.split("/"):
-        if part.startswith("ram") or part.startswith("loop"):
+        if part.startswith(("ram", "loop")):
             return True
     return False

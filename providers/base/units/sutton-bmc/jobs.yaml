@@ -465,10 +465,13 @@ steps: |
      or failure, restore the network in the next job immediately. If
      Checkbox stops, restore it manually before running other tests.
 command: |
-  trap 'printf "%s\n" \
-    "ACTION REQUIRED: Restore BMC network access now." \
-    "Run the next BMC network restoration job to verify web access." \
-    "If Checkbox stops, restore manually before other tests." >&2' EXIT
+  notify_restore() {
+    printf '%s\n' \
+      "ACTION REQUIRED: Restore BMC network access now." \
+      "Run the next BMC network restoration job to verify web access." \
+      "If Checkbox stops, restore manually before other tests." >&2
+  }
+  trap notify_restore EXIT
   if ! test -c /dev/ipmi0; then
     echo "/dev/ipmi0 is not a character device" >&2
     exit 1

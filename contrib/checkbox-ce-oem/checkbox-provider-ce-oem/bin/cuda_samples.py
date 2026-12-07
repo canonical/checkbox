@@ -431,9 +431,44 @@ def run_timeout():
         )
 
 
+# Optional file in the tree root, written by whoever built the tree:
+# one line of build-system output for each sample that was not built,
+# e.g. "OpenGL not found - will not build sample 'nbody'".
+NOT_BUILT_REASONS_FILE = "not-built-reasons.txt"
+NOT_BUILT_GENERIC = (
+    "no built binary for this sample in the cuda-samples tree: the "
+    "tree's build did not build it (a build dependency such as OpenGL, "
+    "Vulkan or MPI was missing, or the sample does not support this "
+    "platform); the tree has no {} file that gives the exact "
+    "cause".format(NOT_BUILT_REASONS_FILE)
+)
+
+
+def load_not_built_reasons(root):
+    """Return the lines of the tree's not-built reasons file, if any."""
+    try:
+        with open(os.path.join(root, NOT_BUILT_REASONS_FILE)) as stream:
+            return [line.strip() for line in stream if line.strip()]
+    except OSError:
+        return []
+
+
+def not_built_reason(lines, name):
+    """Return the skip reason for a sample that has no built binary."""
+    # Build systems do not always keep the case of the directory name.
+    whole_name = re.compile(
+        r"(?<![\w+-]){}(?![\w+-])".format(re.escape(name)), re.IGNORECASE
+    )
+    for line in lines:
+        if whole_name.search(line):
+            return "not built by the tree's build: {}".format(line)
+    return NOT_BUILT_GENERIC
+
+
 def cmd_list(args):
     root = resolve_root(args.path)
     excludes = load_excludes()
+    not_built_lines = load_not_built_reasons(root)
     for category, name in discover_samples(root):
         binary = find_binary(root, category, name)
         # An exclude reason wins; otherwise an unbuilt sample is a
@@ -442,7 +477,7 @@ def cmd_list(args):
         # noise, but the sample must still show up as skipped.
         reason = exclude_reason(excludes, category, name)
         if reason is None and binary is None:
-            reason = "not built"
+            reason = not_built_reason(not_built_lines, name)
         print("category: {}".format(category))
         print("name: {}".format(name))
         print("path: {}".format(binary or ""))

@@ -45,7 +45,22 @@ from the previous build may linger.
 A sample that is present in the tree but has no built binary is *not*
 a failure: `make -k`/cmake legitimately skip samples whose platform
 dependencies are missing, so such samples are reported as visible
-skips with reason `not built` (see below).
+skips. The skip reason says why the sample was not built when the
+tree gives that information:
+
+- If the tree root has a `not-built-reasons.txt` file, the reason is
+  the line of that file that names the sample, for example
+  `not built by the tree's build: OpenGL not found - will not build
+  sample 'nbody'`. The file holds one line of build-system output for
+  each sample that was not built. The cuda-samples-prebuilt snap
+  writes it at build time. For your own tree, save the `will not
+  build` lines of the `cmake` output to that file.
+- Without the file, the reason is a general text: no built binary,
+  because a build dependency (such as OpenGL, Vulkan or MPI) was
+  missing or the sample does not support the platform.
+
+The reason is in the output of the `cuda_samples_resource` job (field
+`skip_reason`).
 
 Each sample executes in a **disposable sandbox** — a temporary copy of
 the sample's directory (with `Common/` symlinked beside it), so
@@ -69,8 +84,8 @@ shape when loading).  Excluded samples are **still listed** by the
 resource job, with `skip: True` and the reason, and their generated
 jobs fail their `requires` gate — so every sample shows up in the
 results as either run or skipped, never silently missing.  Samples
-with no built binary are skipped the same way with reason
-`not built`.
+with no built binary are skipped the same way, with the reason
+described above.
 
 Example entry:
 

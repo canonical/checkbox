@@ -656,8 +656,47 @@ class CommandTests(unittest.TestCase):
         # A sample that is present but not built is a visible skip too.
         self.assertEqual(records[2]["name"], "notBuiltSample")
         self.assertEqual(records[2]["skip"], "True")
-        self.assertEqual(records[2]["skip_reason"], "not built")
+        self.assertEqual(
+            records[2]["skip_reason"], cuda_samples.NOT_BUILT_GENERIC
+        )
         self.assertEqual(records[2]["path"], "")
+
+    def test_not_built_reason_comes_from_the_build_output(self):
+        lines = [
+            "OpenGL not found - will not build sample 'nbody'",
+            "Will not build sample simpleIPC - not supported on aarch64",
+        ]
+        self.assertEqual(
+            cuda_samples.not_built_reason(lines, "simpleIPC"),
+            "not built by the tree's build: Will not build sample "
+            "simpleIPC - not supported on aarch64",
+        )
+        self.assertIn(
+            "OpenGL not found", cuda_samples.not_built_reason(lines, "nbody")
+        )
+        self.assertIn(
+            "aarch64", cuda_samples.not_built_reason(lines, "SimpleIPC")
+        )
+        # A name inside a longer name is not a match.
+        self.assertEqual(
+            cuda_samples.not_built_reason(lines, "simple"),
+            cuda_samples.NOT_BUILT_GENERIC,
+        )
+        self.assertEqual(
+            cuda_samples.not_built_reason(lines, "nbody_opengles"),
+            cuda_samples.NOT_BUILT_GENERIC,
+        )
+
+    def test_load_not_built_reasons_reads_the_optional_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(cuda_samples.load_not_built_reasons(tmp), [])
+            path = os.path.join(tmp, cuda_samples.NOT_BUILT_REASONS_FILE)
+            with open(path, "w") as stream:
+                stream.write("MPI not found - will not build 'simpleMPI'\n\n")
+            self.assertEqual(
+                cuda_samples.load_not_built_reasons(tmp),
+                ["MPI not found - will not build 'simpleMPI'"],
+            )
 
     def test_run_missing_binary_raises(self):
         with tempfile.TemporaryDirectory() as tmp:

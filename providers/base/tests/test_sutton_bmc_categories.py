@@ -38,7 +38,7 @@ class SuttonBmcCategoryTests(TestCase):
         self.assertEqual(definitions[ids[0]]["plugin"], "shell")
         self.assertEqual(
             definitions[ids[0]]["command"],
-            "bmc_cli.py credentials --password-stdin",
+            "bmc_cli.py credentials --password-stdin --tls-name megarac.com",
         )
         for before, after, subcommand in zip(
             ids, ids[1:], ("dashboard", "sensor", "inventory")
@@ -49,6 +49,15 @@ class SuttonBmcCategoryTests(TestCase):
                 definitions[after]["command"],
             )
             self.assertNotIn("--password-stdin", definitions[after]["command"])
+            self.assertNotIn(
+                "--certificate-sha256", definitions[after]["command"]
+            )
+            self.assertNotIn(
+                "BMC_FINGERPRINT", definitions[after].get("environ", [])
+            )
+            self.assertEqual(
+                definitions[after]["plugin"], "user-interact-verify"
+            )
 
     def test_network_restoration_is_runnable_after_failed_query(self):
         units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"
@@ -214,10 +223,6 @@ class SuttonBmcCategoryTests(TestCase):
         self.assertEqual(
             job_by_id[before]["flags"],
             ["preserve-locale", "noreturn", "autorestart"],
-        )
-        self.assertEqual(
-            job_by_id["sutton-bmc/dashboard"]["environ"],
-            ["BMC_FINGERPRINT"],
         )
         self.assertEqual(
             job_by_id[before]["requires"],

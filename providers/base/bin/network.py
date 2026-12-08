@@ -78,6 +78,7 @@ class IPerfPerformanceTest:
         scan_timeout: int = 3600,
         iface_timeout: int = 120,
         interface_speed_override: str = "",
+        client_port: "int | None" = None,
     ):
         self.iface = Interface(interface)
         self.interface = interface
@@ -92,6 +93,7 @@ class IPerfPerformanceTest:
         self.scan_timeout = scan_timeout
         self.iface_timeout = iface_timeout
         self.reverse = reverse
+        self.client_port = client_port
 
         # If INTERFACE_SPEED_OVERRIDE specifies a value for this interface,
         # use it instead of the speed reported by ethtool/mii-tool.
@@ -119,6 +121,8 @@ class IPerfPerformanceTest:
     def run_one_thread(self, cmd: str, port_num: int):
         """Run a single test thread, storing the output in self.results[]."""
         cmd = cmd + f" -p {port_num}"
+        if self.client_port is not None:
+            cmd += f" --cport {self.client_port}"
         logger.debug(f"Executing command {cmd}")
         logger.info(f"Connecting to port {port_num} on server....")
         try:
@@ -732,6 +736,7 @@ def run_test(args: Namespace, test_target: str):
             interface_speed_override=os.environ.get(
                 "INTERFACE_SPEED_OVERRIDE", ""
             ),
+            client_port=getattr(args, "client_port", None),
         )
         if args.datasize:
             iperf_benchmark.data_size = args.datasize
@@ -1239,6 +1244,14 @@ TEST_TARGET_IPERF = iperf-server.example.com
         ),
     )
     test_parser.add_argument("--target", type=str)
+    test_parser.add_argument(
+        "--client-port",
+        type=int,
+        help=(
+            "Fixed iperf3 client data port, 1..65535 "
+            "(requires -3 and --num-threads 1)."
+        ),
+    )
     action.add_argument(
         "--datasize",
         type=str,
@@ -1379,6 +1392,16 @@ TEST_TARGET_IPERF = iperf-server.example.com
     info_parser.set_defaults(func=interface_info)
 
     args = parser.parse_args()
+    client_port = getattr(args, "client_port", None)
+    if client_port is not None:
+        if not 1 <= client_port <= 65535:
+            parser.error(
+                "--client-port must be 1..65535 (got {})".format(client_port)
+            )
+        if args.test_type != "iperf" or not args.iperf3:
+            parser.error("--client-port requires -t iperf and -3")
+        if args.num_threads != 1:
+            parser.error("--client-port requires --num-threads 1")
     if (
         args.func.__name__ is interface_test
         and not args.cpu_load_fail_threshold != 100

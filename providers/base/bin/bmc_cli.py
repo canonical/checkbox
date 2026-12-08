@@ -407,7 +407,7 @@ def peer_certificate(target, tls_name):
         raise QueryError(f"Unable to read BMC TLS certificate: {exc}") from exc
 
 
-def verified_pem(target, tls_name, fingerprint):
+def normalize_fingerprint(fingerprint):
     match = re.fullmatch(
         r"(?:sha256[ \t]+fingerprint[ \t]*=[ \t]*)?"
         r"([0-9a-f]{64}|(?:[0-9a-f]{2}:){31}[0-9a-f]{2})",
@@ -418,7 +418,11 @@ def verified_pem(target, tls_name, fingerprint):
         raise QueryError(
             "Expected a SHA-256 certificate fingerprint or OpenSSL output line"
         )
-    expected = match[1].replace(":", "").lower()
+    return match[1].replace(":", "").lower()
+
+
+def verified_pem(target, tls_name, fingerprint):
+    expected = normalize_fingerprint(fingerprint)
     der = peer_certificate(target, tls_name)
     actual = hashlib.sha256(der).hexdigest()
     if not hmac.compare_digest(actual, expected):
@@ -480,13 +484,14 @@ def clear_credentials():
         pass
 
 
-def save_credentials(target, user, password):
+def save_credentials(target, user, password, fingerprint):
     path = credential_cache_path()
     data = json.dumps(
         {
             "target": target,
             "user": user,
             "password": password,
+            "fingerprint": fingerprint,
             "expires": time.time() + CREDENTIAL_LIFETIME,
         }
     )
@@ -535,6 +540,8 @@ def load_credentials():
         or not isinstance(data.get("target"), str)
         or not isinstance(data.get("user"), str)
         or not isinstance(data.get("password"), str)
+        or not isinstance(data.get("fingerprint"), str)
+        or not re.fullmatch(r"[0-9a-f]{64}", data["fingerprint"])
         or not isinstance(data.get("expires"), (int, float))
         or not data["user"]
         or not data["password"]
@@ -547,7 +554,12 @@ def load_credentials():
         ipaddress.ip_address(data["target"])
     except ValueError as exc:
         raise QueryError("Saved BMC address is invalid") from exc
-    return data["target"], data["user"], data["password"]
+    return (
+        data["target"],
+        data["user"],
+        data["password"],
+        data["fingerprint"],
+    )
 
 
 def credentials_main(argv=None, *, prog=None):
@@ -556,9 +568,14 @@ def credentials_main(argv=None, *, prog=None):
         description="Save BMC credentials for this Checkbox session.",
     )
     parser.add_argument("--password-stdin", action="store_true")
+    parser.add_argument(
+        "--tls-name", help="Certificate DNS name; connect to the BMC IP"
+    )
     args = parser.parse_args(argv)
     try:
         clear_credentials()
+        if args.tls_name:
+            validate_tls_name(args.tls_name)
         print("BMC IP:", file=sys.stderr, flush=True)
         target = str(ipaddress.ip_address(input().strip()))
         if "%" in target:
@@ -568,7 +585,17 @@ def credentials_main(argv=None, *, prog=None):
         password = read_password(args.password_stdin)
         if not user or not password:
             raise ValueError("username and password must not be empty")
-        save_credentials(target, user, password)
+        digest = hashlib.sha256(
+            peer_certificate(target, args.tls_name)
+        ).digest()
+        fingerprint = digest.hex()
+        print(
+            "Presented BMC certificate SHA-256 fingerprint: "
+            + ":".join(f"{byte:02X}" for byte in digest),
+            file=sys.stderr,
+            flush=True,
+        )
+        save_credentials(target, user, password, fingerprint)
     except (
         ValueError,
         EOFError,
@@ -975,12 +1002,14 @@ def dashboard_main(argv=None, *, prog=None):
         or args.tls_name
     ):
         parser.error("TLS options cannot be used with --ipmi-only")
+    if args.saved_credentials and (args.ca_file or args.certificate_sha256):
+        parser.error("TLS trust options cannot be used with saved credentials")
     try:
         if args.tls_name:
             validate_tls_name(args.tls_name)
         with ExitStack() as cleanup:
             if args.saved_credentials:
-                target, user, password = load_credentials()
+                target, user, password, fingerprint = load_credentials()
             else:
                 print("BMC IP:", file=sys.stderr, flush=True)
                 target = str(ipaddress.ip_address(input().strip()))
@@ -996,7 +1025,11 @@ def dashboard_main(argv=None, *, prog=None):
                 print(f"sha256 Fingerprint={fingerprint}")
                 return 0
             ca_file = args.ca_file
-            if args.certificate_sha256:
+            if args.saved_credentials:
+                ca_file = certificate_file(
+                    cleanup, target, args.tls_name, fingerprint
+                )
+            elif args.certificate_sha256:
                 ca_file = certificate_file(
                     cleanup, target, args.tls_name, args.certificate_sha256
                 )
@@ -1325,6 +1358,8 @@ def inventory_main(argv=None, *, prog=None):
         help="Use credentials saved by the Checkbox BMC credentials job",
     )
     args = parser.parse_args(argv)
+    if args.saved_credentials and (args.ca_file or args.certificate_sha256):
+        parser.error("TLS trust options cannot be used with saved credentials")
     try:
         with ExitStack() as cleanup:
             if args.saved_credentials:
@@ -1334,7 +1369,7 @@ def inventory_main(argv=None, *, prog=None):
             if args.tls_name:
                 validate_tls_name(args.tls_name)
             if args.saved_credentials:
-                target, user, password = load_credentials()
+                target, user, password, fingerprint = load_credentials()
             else:
                 print("BMC IP:", file=sys.stderr, flush=True)
                 target = str(ipaddress.ip_address(input().strip()))
@@ -1343,7 +1378,11 @@ def inventory_main(argv=None, *, prog=None):
                         "use a routable IP without a scope identifier"
                     )
             ca_file = args.ca_file
-            if args.certificate_sha256:
+            if args.saved_credentials:
+                ca_file = certificate_file(
+                    cleanup, target, args.tls_name, fingerprint
+                )
+            elif args.certificate_sha256:
                 ca_file = certificate_file(
                     cleanup, target, args.tls_name, args.certificate_sha256
                 )
@@ -1718,7 +1757,7 @@ def sensor_main(argv=None, *, prog=None):
                 "'sudo apt install freeipmi-tools'"
             )
         if args.saved_credentials:
-            target, user, password = load_credentials()
+            target, user, password, _fingerprint = load_credentials()
         else:
             print("BMC IP:", file=sys.stderr, flush=True)
             target = str(ipaddress.ip_address(input().strip()))

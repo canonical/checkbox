@@ -1,5 +1,6 @@
 import hashlib
 import io
+import json
 import os
 import stat
 import subprocess
@@ -794,6 +795,7 @@ class BmcPasswordInputTests(TestCase):
 
 class BmcSavedCredentialsTests(TestCase):
     def setUp(self):
+        self.fingerprint = hashlib.sha256(b"certificate").hexdigest()
         runtime = tempfile.TemporaryDirectory()
         self.addCleanup(runtime.cleanup)
         os.chmod(runtime.name, 0o700)
@@ -813,18 +815,38 @@ class BmcSavedCredentialsTests(TestCase):
     def save(self):
         with ExitStack() as stack:
             stack.enter_context(
-                patch("sys.stdin", io.StringIO("192.0.2.1\noperator\npass\n"))
+                patch(
+                    "sys.stdin",
+                    io.StringIO("192.0.2.1\noperator\npass\n"),
+                )
+            )
+            peer = stack.enter_context(
+                patch("bmc_cli.peer_certificate", return_value=b"certificate")
             )
             stack.enter_context(redirect_stdout(io.StringIO()))
-            stack.enter_context(redirect_stderr(io.StringIO()))
-            return bmc_main(["credentials", "--password-stdin"])
+            output = stack.enter_context(redirect_stderr(io.StringIO()))
+            result = bmc_main(
+                [
+                    "credentials",
+                    "--password-stdin",
+                    "--tls-name",
+                    "megarac.com",
+                ]
+            )
+            peer.assert_called_once_with("192.0.2.1", "megarac.com")
+            self.assertIn("fingerprint:", output.getvalue())
+            self.assertNotIn(
+                "Enter the independently verified", output.getvalue()
+            )
+            return result
 
     def test_setup_passes_on_input_and_commands_reuse_without_prompting(self):
         self.assertEqual(self.save(), 0)
         path = bmc_cli.credential_cache_path()
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(
-            bmc_cli.load_credentials(), ("192.0.2.1", "operator", "pass")
+            bmc_cli.load_credentials(),
+            ("192.0.2.1", "operator", "pass", self.fingerprint),
         )
         with ExitStack() as stack:
             stack.enter_context(patch("sys.stdin", io.StringIO("")))
@@ -839,10 +861,24 @@ class BmcSavedCredentialsTests(TestCase):
             stack.enter_context(
                 patch("bmc_cli.render_dashboard", return_value="dashboard")
             )
-            self.assertEqual(dashboard_main(["--saved-credentials"]), 0)
+            certificate = stack.enter_context(
+                patch("bmc_cli.certificate_file", return_value="/trusted.pem")
+            )
+            self.assertEqual(
+                dashboard_main(
+                    ["--saved-credentials", "--tls-name", "megarac.com"]
+                ),
+                0,
+            )
+            certificate.assert_called_once()
+            self.assertEqual(
+                certificate.call_args[0][1:],
+                ("192.0.2.1", "megarac.com", self.fingerprint),
+            )
             self.assertEqual(
                 collect.call_args[0][:3], ("192.0.2.1", "operator", "pass")
             )
+            self.assertEqual(collect.call_args[0][3], "/trusted.pem")
             stack.enter_context(
                 patch("bmc_cli.shutil.which", return_value="ipmi-sensors")
             )
@@ -863,14 +899,18 @@ class BmcSavedCredentialsTests(TestCase):
             stack.enter_context(
                 patch("bmc_cli.shutil.which", return_value="curl")
             )
-            stack.enter_context(patch("bmc_cli.Redfish"))
             stack.enter_context(
+                patch("bmc_cli.certificate_file", return_value="/trusted.pem")
+            )
+            stack.enter_context(patch("bmc_cli.Redfish"))
+            collect = stack.enter_context(
                 patch(
                     "bmc_cli.collect_inventory",
                     side_effect=QueryError("failed"),
                 )
             )
             self.assertEqual(inventory_main(["--saved-credentials"]), 2)
+            collect.assert_called_once()
         self.assertFalse(path.exists())
         with self.assertRaisesRegex(QueryError, "credentials"):
             bmc_cli.load_credentials()
@@ -884,6 +924,9 @@ class BmcSavedCredentialsTests(TestCase):
             stack.enter_context(redirect_stderr(io.StringIO()))
             stack.enter_context(
                 patch("bmc_cli.shutil.which", return_value="curl")
+            )
+            certificate = stack.enter_context(
+                patch("bmc_cli.certificate_file", return_value="/trusted.pem")
             )
             client = stack.enter_context(patch("bmc_cli.Redfish"))
             stack.enter_context(
@@ -899,11 +942,84 @@ class BmcSavedCredentialsTests(TestCase):
             stack.enter_context(
                 patch("bmc_cli.render_inventory", return_value="inventory")
             )
-            self.assertEqual(inventory_main(["--saved-credentials"]), 0)
+            self.assertEqual(
+                inventory_main(
+                    ["--saved-credentials", "--tls-name", "megarac.com"]
+                ),
+                0,
+            )
+        certificate.assert_called_once()
+        self.assertEqual(
+            certificate.call_args[0][1:],
+            ("192.0.2.1", "megarac.com", self.fingerprint),
+        )
         self.assertEqual(
             client.call_args[0][:3], ("192.0.2.1", "operator", "pass")
         )
+        self.assertEqual(client.call_args[0][3], "/trusted.pem")
         self.assertFalse(path.exists())
+
+    def test_inventory_rejects_changed_certificate_without_sending_password(
+        self,
+    ):
+        self.assertEqual(self.save(), 0)
+        path = bmc_cli.credential_cache_path()
+        with ExitStack() as stack:
+            stack.enter_context(patch("sys.stdin", io.StringIO("")))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            error = stack.enter_context(redirect_stderr(io.StringIO()))
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="curl")
+            )
+            stack.enter_context(
+                patch(
+                    "bmc_cli.peer_certificate",
+                    return_value=b"different certificate",
+                )
+            )
+            client = stack.enter_context(patch("bmc_cli.Redfish"))
+            self.assertEqual(
+                inventory_main(
+                    ["--saved-credentials", "--tls-name", "megarac.com"]
+                ),
+                2,
+            )
+        self.assertIn("fingerprint mismatch", error.getvalue())
+        client.assert_not_called()
+        self.assertFalse(path.exists())
+
+    def test_setup_pins_presented_certificate_without_extra_input(self):
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch(
+                    "sys.stdin",
+                    io.StringIO("192.0.2.1\noperator\npass\n"),
+                )
+            )
+            stack.enter_context(
+                patch("bmc_cli.peer_certificate", return_value=b"certificate")
+            )
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            error = stack.enter_context(redirect_stderr(io.StringIO()))
+            self.assertEqual(bmc_main(["credentials", "--password-stdin"]), 0)
+        self.assertIn("fingerprint:", error.getvalue())
+        self.assertEqual(bmc_cli.load_credentials()[3], self.fingerprint)
+
+    def test_setup_requires_certificate_before_saving_credentials(self):
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("sys.stdin", io.StringIO("192.0.2.1\noperator\npass\n"))
+            )
+            stack.enter_context(
+                patch(
+                    "bmc_cli.peer_certificate",
+                    side_effect=QueryError("TLS unavailable"),
+                )
+            )
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            self.assertEqual(bmc_main(["credentials", "--password-stdin"]), 2)
+        self.assertFalse(bmc_cli.credential_cache_path().exists())
 
     def test_invalid_input_invalidates_previous_credentials(self):
         self.assertEqual(self.save(), 0)
@@ -924,7 +1040,8 @@ class BmcSavedCredentialsTests(TestCase):
             with self.assertRaisesRegex(QueryError, "unavailable"):
                 bmc_cli.load_credentials()
         self.assertEqual(
-            bmc_cli.load_credentials(), ("192.0.2.1", "operator", "pass")
+            bmc_cli.load_credentials(),
+            ("192.0.2.1", "operator", "pass", self.fingerprint),
         )
 
     def test_malformed_and_symlinked_cache_cannot_be_read(self):
@@ -961,8 +1078,19 @@ class BmcSavedCredentialsTests(TestCase):
 
     def test_setup_rejects_credentials_too_large_for_cache(self):
         with self.assertRaisesRegex(QueryError, "too large"):
-            bmc_cli.save_credentials("192.0.2.1", "operator", "x" * 5000)
+            bmc_cli.save_credentials(
+                "192.0.2.1", "operator", "x" * 5000, self.fingerprint
+            )
         self.assertFalse(bmc_cli.credential_cache_path().exists())
+
+    def test_missing_fingerprint_is_not_accepted_from_saved_credentials(self):
+        self.assertEqual(self.save(), 0)
+        path = bmc_cli.credential_cache_path()
+        data = json.loads(path.read_text())
+        del data["fingerprint"]
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(QueryError, "invalid"):
+            bmc_cli.load_credentials()
 
 
 class BmcDashboardFallbackTests(TestCase):

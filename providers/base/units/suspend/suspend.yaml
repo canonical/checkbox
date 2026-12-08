@@ -1,7 +1,8 @@
 plugin: shell
 category_id: com.canonical.plainbox::suspend
 id: suspend/network_before_suspend
-before: suspend/suspend_advanced_auto
+before:
+  - suspend/suspend_advanced_auto
 depends:
   - ethernet/detect
 estimated_duration: "1.2"
@@ -37,7 +38,8 @@ command: "set -o pipefail; get_current_resolutions.py | tee \"$PLAINBOX_SESSION_
 plugin: shell
 category_id: com.canonical.plainbox::suspend
 id: suspend/audio_before_suspend
-before: suspend/suspend_advanced_auto
+before:
+  - suspend/suspend_advanced_auto
 estimated_duration: "1.0"
 imports:
   - from com.canonical.plainbox import manifest
@@ -56,7 +58,8 @@ command: |
 plugin: shell
 category_id: com.canonical.plainbox::suspend
 id: suspend/cpu_before_suspend
-before: suspend/suspend_advanced_auto
+before:
+  - suspend/suspend_advanced_auto
 estimated_duration: "1.2"
 summary: Verify that all the CPUs are online before suspending
 command: cpuinfo_resource.py > "$PLAINBOX_SESSION_SHARE"/cpuinfo_before_suspend
@@ -64,7 +67,8 @@ command: cpuinfo_resource.py > "$PLAINBOX_SESSION_SHARE"/cpuinfo_before_suspend
 plugin: shell
 category_id: com.canonical.plainbox::suspend
 id: suspend/memory_before_suspend
-before: suspend/suspend_advanced_auto
+before:
+  - suspend/suspend_advanced_auto
 estimated_duration: "1.2"
 summary: Dumps memory info to a file for comparison after suspend
 command: meminfo_resource.py > "$PLAINBOX_SESSION_SHARE"/meminfo_before_suspend

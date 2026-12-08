@@ -140,34 +140,14 @@ def cmd_forward(feature):
     )
 
 
-def cmd_reverse():
+def cmd_reverse(feature):
     features = get_supported_features(run_vainfo())
-    declared = []
-    missing = []
-    for key, value in sorted(get_manifest().items()):
-        if not key.startswith(NAMESPACE + "::has_"):
-            continue
-        if not (key.endswith("_decoder") or key.endswith("_encoder")):
-            continue
-        if not value:
-            continue
-        feature = key.split("::", 1)[1]
-        declared.append(feature)
-        if feature not in features:
-            missing.append(feature)
-    if not declared:
+    if feature not in features:
         raise SystemExit(
-            "ERROR: no VA-API codec features are declared in the DUT "
-            "manifest; nothing to verify. Check that the manifest declares "
-            "the expected has_<profile>_<direction> features."
+            "ERROR: {feature} is declared in the DUT manifest "
+            "but not supported by the VA driver."
         )
-    if missing:
-        raise SystemExit(
-            "ERROR: the following features are declared in the DUT manifest "
-            "but not supported by the VA driver:\n"
-            + "\n".join("  {}".format(feature) for feature in missing)
-        )
-    print("OK: all manifest-declared features are supported by the VA driver")
+    print("OK: {feature} is supported by the VA driver")
     return 0
 
 
@@ -192,7 +172,8 @@ def main(argv=None):
         "reverse",
         help="check that all manifest-declared features are advertised",
     )
-    reverse_parser.set_defaults(func=lambda _args: cmd_reverse())
+    reverse_parser.add_argument("feature")
+    reverse_parser.set_defaults(func=lambda args: cmd_reverse(args.feature))
     args = parser.parse_args(argv)
     if args.command is None:
         parser.print_usage()

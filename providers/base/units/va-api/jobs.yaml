@@ -42,8 +42,13 @@ purpose: |
   that the driver is not exposing capabilities that were not expected on
   this device.
 ---
-id: va-api/va-manifest-vs-driver
-summary: Verify that every manifest-declared VA-API feature is advertised by the driver
+unit: template
+template-resource: va-api/vainfo
+template-unit: job
+template-id: va-api/va-manifest-vs-driver-profile-direction
+id: va-api/va-manifest-vs-driver-{profile}-{direction}
+depends: va-api/va-profile-{profile}-{direction}
+summary: Verify that {profile_name} {direction} manifest-declared VA-API feature is advertised by the driver
 category_id: va-api
 imports:
   - from com.canonical.plainbox import manifest
@@ -51,9 +56,10 @@ requires:
   - executable.name == 'vainfo'
   - cpuinfo.platform == 'x86_64'
   - manifest.has_va_api == 'True'
+  - manifest.has_{profile}_{direction} == 'True'
 plugin: shell
-command: va_profile_check.py reverse
+command: va_profile_check.py reverse has_{profile}_{direction}
 estimated_duration: '0.1'
 purpose: |
-  Checks that every VA-API codec feature declared in the DUT manifest is
+  Checks that {profile_name} {direction} VA-API codec feature declared in the DUT manifest is
   actually advertised by the VA driver through vainfo.

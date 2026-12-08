@@ -176,76 +176,16 @@ class TestCmdReverse(TestCase):
             "va_profile_check.run_vainfo",
             return_value=VAINFO_OUTPUT,
         ):
-            with patch(
-                "va_profile_check.get_manifest",
-                return_value={
-                    NAMESPACE + "::has_h264_main_decoder": True,
-                    NAMESPACE + "::has_h264_main_encoder": True,
-                },
-            ):
-                with redirect_stdout(StringIO()):
-                    self.assertEqual(cmd_reverse(), 0)
+            with redirect_stdout(StringIO()):
+                self.assertEqual(cmd_reverse("has_h264_main_decoder"), 0)
 
     def test_declared_feature_missing_fails(self):
         with patch(
             "va_profile_check.run_vainfo",
             return_value=VAINFO_OUTPUT,
         ):
-            with patch(
-                "va_profile_check.get_manifest",
-                return_value={
-                    NAMESPACE + "::has_h264_main_decoder": True,
-                    NAMESPACE + "::has_hevc_main10_encoder": True,
-                },
-            ):
-                with self.assertRaises(SystemExit):
-                    cmd_reverse()
-
-    def test_non_codec_manifest_keys_are_ignored(self):
-        with patch(
-            "va_profile_check.run_vainfo",
-            return_value=VAINFO_OUTPUT,
-        ):
-            with patch(
-                "va_profile_check.get_manifest",
-                return_value={
-                    NAMESPACE + "::has_va_api": True,
-                    NAMESPACE + "::has_h264_main_decoder": True,
-                    "com.canonical.certification::other_key": True,
-                },
-            ):
-                with redirect_stdout(StringIO()):
-                    self.assertEqual(cmd_reverse(), 0)
-
-    def test_false_declared_features_are_ignored(self):
-        with patch(
-            "va_profile_check.run_vainfo",
-            return_value=VAINFO_OUTPUT,
-        ):
-            with patch(
-                "va_profile_check.get_manifest",
-                return_value={
-                    NAMESPACE + "::has_hevc_main12_decoder": False,
-                    NAMESPACE + "::has_h264_main_encoder": True,
-                },
-            ):
-                with redirect_stdout(StringIO()):
-                    self.assertEqual(cmd_reverse(), 0)
-
-    def test_no_declared_features_fails(self):
-        with patch(
-            "va_profile_check.run_vainfo",
-            return_value=VAINFO_OUTPUT,
-        ):
-            with patch(
-                "va_profile_check.get_manifest",
-                return_value={
-                    NAMESPACE + "::has_va_api": True,
-                    NAMESPACE + "::has_h264_main_decoder": False,
-                },
-            ):
-                with self.assertRaises(SystemExit):
-                    cmd_reverse()
+            with self.assertRaises(SystemExit):
+                cmd_reverse("has_missing_decoder")
 
 
 class TestCmdResource(TestCase):
@@ -279,14 +219,8 @@ class TestMain(TestCase):
             "va_profile_check.run_vainfo",
             return_value=VAINFO_OUTPUT,
         ):
-            with patch(
-                "va_profile_check.get_manifest",
-                return_value={
-                    NAMESPACE + "::has_h264_main_decoder": True,
-                },
-            ):
-                with redirect_stdout(StringIO()):
-                    self.assertEqual(main(["reverse"]), 0)
+            with redirect_stdout(StringIO()):
+                self.assertEqual(main(["reverse", "has_h264_main_decoder"]), 0)
 
     def test_unknown_command_raises_system_exit(self):
         with self.assertRaises(SystemExit):

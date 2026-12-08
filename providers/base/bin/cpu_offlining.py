@@ -4,6 +4,7 @@ from glob import glob
 from os.path import basename
 from math import ceil
 from time import sleep
+import errno
 import sys
 
 
@@ -40,13 +41,24 @@ def main():
     reserved_cpus_count = ceil(interrupts_count / max_ints_per_cpu)
 
     failed_offlines = []
+    # cpus verified offline; on ENOSPC one is onlined again to make room
+    recoverable = []
 
     for cpu in cpus[reserved_cpus_count:]:
-        offline_cpu(cpu)
+        while True:
+            try:
+                offline_cpu(cpu)
+                break
+            except OSError as e:
+                if e.errno != errno.ENOSPC or not recoverable:
+                    raise
+                online_cpu(recoverable.pop())
         sleep(0.5)
         if is_cpu_online(cpu):
             print(f"ERROR: Failed to offline {cpu}", file=sys.stderr)
             failed_offlines.append(cpu)
+        else:
+            recoverable.append(cpu)
 
     failed_onlines = []
 

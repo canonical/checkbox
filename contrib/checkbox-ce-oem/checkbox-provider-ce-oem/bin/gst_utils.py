@@ -2,6 +2,7 @@ import logging
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import uuid
 import contextlib
@@ -184,6 +185,10 @@ def execute_command(
         )
         logging.info(ret.stdout)
         return ret.stdout
+    except subprocess.CalledProcessError as e:
+        # gst-launch prints the reason (e.g. "Permission denied") on stderr
+        logging.error("stdout:\n%s\nstderr:\n%s", e.stdout, e.stderr)
+        raise SystemExit(e)
     except Exception as e:
         raise SystemExit(e)
 
@@ -419,9 +424,57 @@ def compare_psnr(
     logging.info("Pass: Average PSNR meets the acceptable threshold")
 
 
+def _get_staging_store_path() -> str:
+    """
+    Directory the GStreamer tools write their artifacts into.
+
+    Confined GStreamer snaps (e.g. mtk-gstreamer on Ubuntu Core) cannot
+    write into PLAINBOX_SESSION_SHARE under /var/tmp: their AppArmor
+    profile only reaches the invoking user's own home via the 'home' plug.
+    Codec jobs run as the normal user, so this is the normal user's home.
+    """
+    return os.path.join(os.path.expanduser("~"), "checkbox-codec-staging")
+
+
+def _create_staging_store_path() -> str:
+    staging_store_path = _get_staging_store_path()
+    os.makedirs(staging_store_path, exist_ok=True)
+    return staging_store_path
+
+
+def _move_artifacts(staging_store_path: str, artifact_store_path: str) -> None:
+    """
+    Move every staged artifact into the session share and drop the
+    staging directory.
+    """
+    if not os.path.isdir(staging_store_path):
+        return
+    os.makedirs(artifact_store_path, exist_ok=True)
+    for entry in os.listdir(staging_store_path):
+        shutil.move(
+            os.path.join(staging_store_path, entry),
+            os.path.join(artifact_store_path, entry),
+        )
+    shutil.rmtree(staging_store_path, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def stage_artifacts():
+    """
+    Context manager for scripts using generate_artifact_name(). Artifacts
+    are written and checked in the staging directory; whatever is left
+    there on exit (e.g. the artifact of a failed check) is moved to
+    PLAINBOX_SESSION_SHARE.
+    """
+    try:
+        yield
+    finally:
+        _move_artifacts(_get_staging_store_path(), PLAINBOX_SESSION_SHARE)
+
+
 def generate_artifact_name(extension: str = "mp4") -> str:
     n = "{}.{}".format(str(uuid.uuid4()).replace("-", "")[:6], extension)
-    return os.path.join(PLAINBOX_SESSION_SHARE, n)
+    return os.path.join(_create_staging_store_path(), n)
 
 
 @contextlib.contextmanager

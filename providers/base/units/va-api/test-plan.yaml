@@ -19,3 +19,5 @@ bootstrap_include:
   - va-api/vainfo
 include:
   - va-api/va-initialize
+  - va-api/va-profile-profile-direction
+  - va-api/va-manifest-vs-driver-profile-direction

@@ -875,6 +875,69 @@ class BmcSavedCredentialsTests(TestCase):
         with self.assertRaisesRegex(QueryError, "credentials"):
             bmc_cli.load_credentials()
 
+    def test_inventory_removes_credentials_after_success(self):
+        self.assertEqual(self.save(), 0)
+        path = bmc_cli.credential_cache_path()
+        with ExitStack() as stack:
+            stack.enter_context(patch("sys.stdin", io.StringIO("")))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="curl")
+            )
+            client = stack.enter_context(patch("bmc_cli.Redfish"))
+            stack.enter_context(
+                patch(
+                    "bmc_cli.collect_inventory",
+                    return_value={
+                        "inventory": {},
+                        "unavailable": [],
+                        "diagnostics": {},
+                    },
+                )
+            )
+            stack.enter_context(
+                patch("bmc_cli.render_inventory", return_value="inventory")
+            )
+            self.assertEqual(inventory_main(["--saved-credentials"]), 0)
+        self.assertEqual(
+            client.call_args[0][:3], ("192.0.2.1", "operator", "pass")
+        )
+        self.assertFalse(path.exists())
+
+    def test_invalid_input_invalidates_previous_credentials(self):
+        self.assertEqual(self.save(), 0)
+        path = bmc_cli.credential_cache_path()
+        with ExitStack() as stack:
+            stack.enter_context(patch("sys.stdin", io.StringIO("invalid\n")))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            self.assertEqual(bmc_main(["credentials", "--password-stdin"]), 2)
+        self.assertFalse(path.exists())
+
+    def test_saved_credentials_are_bound_to_one_checkbox_session(self):
+        self.assertEqual(self.save(), 0)
+        with patch.dict(
+            os.environ,
+            {"PLAINBOX_SESSION_SHARE": "/var/tmp/checkbox-ng/another.session"},
+        ):
+            with self.assertRaisesRegex(QueryError, "unavailable"):
+                bmc_cli.load_credentials()
+        self.assertEqual(
+            bmc_cli.load_credentials(), ("192.0.2.1", "operator", "pass")
+        )
+
+    def test_malformed_and_symlinked_cache_cannot_be_read(self):
+        self.assertEqual(self.save(), 0)
+        path = bmc_cli.credential_cache_path()
+        path.write_text("{", encoding="utf-8")
+        with self.assertRaisesRegex(QueryError, "Cannot read"):
+            bmc_cli.load_credentials()
+        path.unlink()
+        path.symlink_to("/dev/null")
+        with self.assertRaisesRegex(QueryError, "Cannot read"):
+            bmc_cli.load_credentials()
+
     def test_missing_or_unprotected_runtime_directory_fails_closed(self):
         with patch.dict(os.environ, {"XDG_RUNTIME_DIR": ""}):
             with self.assertRaisesRegex(QueryError, "runtime"):

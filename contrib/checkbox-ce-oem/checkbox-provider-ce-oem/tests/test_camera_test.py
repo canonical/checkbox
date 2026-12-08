@@ -52,5 +52,29 @@ class TestArtifactStaging(unittest.TestCase):
             )
 
 
+class TestSetupCameraConfig(unittest.TestCase):
+    """The setup is applied to the camera of the job only."""
+
+    @patch("camera_test.MediaController")
+    def test_physical_interface_passed_to_setup(self, mock_controller):
+        with tempfile.NamedTemporaryFile("w", suffix=".json") as conf:
+            conf.write('{"cameras": []}')
+            conf.flush()
+            args = argparse.Namespace(
+                camera_setup_conf_path=conf.name,
+                width=1920,
+                height=1200,
+                physical_interface="csi21",
+            )
+            with patch.dict(os.environ, {"PLAINBOX_PROVIDER_DATA": ""}):
+                camera_test._setup_camera_config(args, "v4l2 devices")
+        mock_controller.assert_called_once_with(
+            setup_conf={"cameras": []}, v4l2_devices="v4l2 devices"
+        )
+        mock_controller.return_value.do_setup.assert_called_once_with(
+            width=1920, height=1200, physical_interface="csi21"
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

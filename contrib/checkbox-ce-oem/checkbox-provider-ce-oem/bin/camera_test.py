@@ -478,7 +478,11 @@ def _setup_camera_config(args: argparse.Namespace, v4l2_devices: str) -> None:
     try:
         MediaController(
             setup_conf=setup_conf, v4l2_devices=v4l2_devices
-        ).do_setup(width=args.width, height=args.height)
+        ).do_setup(
+            width=args.width,
+            height=args.height,
+            physical_interface=args.physical_interface,
+        )
         logger.info("Camera setup configuration applied successfully")
     except Exception as e:
         error_msg = "Failed to setup camera configuration: {}".format(e)

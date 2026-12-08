@@ -20,6 +20,36 @@ class SuttonBmcCategoryTests(TestCase):
         def dump(self, data, stream):
             pass
 
+    def test_bmc_credentials_are_collected_before_independent_checks(self):
+        units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"
+        with (units_dir / "jobs.yaml").open(encoding="utf-8") as stream:
+            definitions = {
+                job["id"]: job for job in yaml.safe_load_all(stream)
+            }
+        with (units_dir / "test-plan.yaml").open(encoding="utf-8") as stream:
+            plan = yaml.safe_load(stream)
+        ids = [
+            "sutton-bmc/credentials",
+            "sutton-bmc/dashboard",
+            "sutton-bmc/sensors",
+            "sutton-bmc/inventory",
+        ]
+        self.assertEqual(plan["include"][:4], ids)
+        self.assertEqual(definitions[ids[0]]["plugin"], "shell")
+        self.assertEqual(
+            definitions[ids[0]]["command"],
+            "bmc_cli.py credentials --password-stdin",
+        )
+        for before, after, subcommand in zip(
+            ids, ids[1:], ("dashboard", "sensor", "inventory")
+        ):
+            self.assertEqual(definitions[after]["after"], [before])
+            self.assertIn(
+                "bmc_cli.py {} --saved-credentials".format(subcommand),
+                definitions[after]["command"],
+            )
+            self.assertNotIn("--password-stdin", definitions[after]["command"])
+
     def test_network_restoration_is_runnable_after_failed_query(self):
         units_dir = Path(__file__).resolve().parents[1] / "units/sutton-bmc"
         with (units_dir / "jobs.yaml").open(encoding="utf-8") as stream:
@@ -142,7 +172,7 @@ class SuttonBmcCategoryTests(TestCase):
         categories = units("category.yaml")
         job_by_id = {job["id"]: job for job in job_records}
         plan_ids = plan["include"]
-        self.assertEqual(len(plan_ids), 34)
+        self.assertEqual(len(plan_ids), 35)
         self.assertEqual(set(plan_ids), set(job_by_id))
         self.assertEqual([job["id"] for job in job_records], plan_ids)
         self.assertIn(
@@ -225,7 +255,7 @@ class SuttonBmcCategoryTests(TestCase):
 
         self.assertEqual(submission["category_map"], category_names)
         expected_categories = (
-            ["info"] * 3
+            ["info"] * 4
             + ["documentation"]
             + ["installation"] * 7
             + ["graphics"] * 5

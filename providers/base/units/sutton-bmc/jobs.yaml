@@ -1,6 +1,23 @@
+plugin: shell
+category_id: info
+id: sutton-bmc/credentials
+summary: Enter BMC credentials for the information checks
+purpose: |
+  Collect BMC access details once for Dashboard, Sensor, and Inventory.
+  Success means valid input was saved, not that BMC authentication succeeded.
+steps: |
+  1. Start the job and enter the BMC IP, username, and password, each on
+     its own line. The password may be echoed in the Checkbox terminal.
+  2. The details are kept in the current user's private runtime directory
+     for up to two hours and removed after Inventory runs. Rerun this job
+     if the credentials expire or a later job reports they are missing.
+command: bmc_cli.py credentials --password-stdin
+---
 plugin: user-interact-verify
 category_id: info
 id: sutton-bmc/dashboard
+after:
+  - sutton-bmc/credentials
 requires:
   - package.name == 'freeipmi-tools'
   - package.name == 'freeipmi-common'
@@ -9,18 +26,13 @@ requires:
   - package.name == 'libipmidetect0'
 environ:
   - BMC_FINGERPRINT
-command: bmc_cli.py dashboard --tls-name megarac.com --certificate-sha256 "$BMC_FINGERPRINT" --password-stdin
+command: bmc_cli.py dashboard --saved-credentials --tls-name megarac.com --certificate-sha256 "$BMC_FINGERPRINT"
 summary: Compare Dashboard summaries with system details
 purpose: Check Dashboard information against the current system and BMC detail pages.
 steps: |
-  1. Start the job and enter the BMC IP, username, and password when
-     press 'Enter'. When the test case is executed, no checkbox prompt
-     will appear. Please enter the BMC_IP on the first line and press
-     Enter to confirm; enter the username on the second line and press
-     Enter to confirm; then enter the password on the third line and
-     press Enter to confirm. Data collection will take approximately
-     30 seconds; please wait patiently.The password may be echoed in
-     the Checkbox terminal.
+  1. Run the credentials job first, then start this job. It uses those
+     details without prompting again; rerun the credentials job if
+     they are missing or expired.
   2. In a supported browser, sign in to the BMC web interface using
      authorized credentials and open the Dashboard. Record the firmware
      version, network information, sensor summary, and event summary.
@@ -37,6 +49,8 @@ verification: |
 plugin: user-interact-verify
 category_id: info
 id: sutton-bmc/sensors
+after:
+  - sutton-bmc/dashboard
 requires:
   - package.name == 'freeipmi-tools'
   - package.name == 'freeipmi-common'
@@ -45,17 +59,12 @@ requires:
   - package.name == 'libipmidetect0'
 environ:
   - BMC_FINGERPRINT
-command: bmc_cli.py sensor --password-stdin
+command: bmc_cli.py sensor --saved-credentials
 summary: Check supported sensors under load and at idle
 purpose: 'Priority: P2. Test only platform-supported sensors.'
 steps: |
-  1. Open the Sensor page. Start the job and enter the BMC IP, username,
-     and password when press 'Enter'. When the test case is executed, no
-     checkbox prompt will appear. Please enter the BMC_IP on the first
-     line and press Enter to confirm; enter the username on the second
-     line and press Enter to confirm; then enter the password on the
-     third line and press Enter to confirm. The password may be echoed
-     in Checkbox.
+  1. Open the Sensor page and start this job after the credentials job.
+     It uses the saved credentials without prompting again.
   2. While the host runs com.canonical.certification::stress/memory_stress_ng,
      record the available sensor names, units, states, readings, and thresholds.
   3. Stop the workload, confirm the host is idle, and record the same
@@ -70,6 +79,8 @@ verification: |
 plugin: user-interact-verify
 category_id: info
 id: sutton-bmc/inventory
+after:
+  - sutton-bmc/sensors
 requires:
   - package.name == 'freeipmi-tools'
   - package.name == 'freeipmi-common'
@@ -78,16 +89,13 @@ requires:
   - package.name == 'libipmidetect0'
 environ:
   - BMC_FINGERPRINT
-command: bmc_cli.py inventory --tls-name megarac.com --certificate-sha256 "$BMC_FINGERPRINT" --password-stdin
+command: bmc_cli.py inventory --saved-credentials --tls-name megarac.com --certificate-sha256 "$BMC_FINGERPRINT"
 summary: Compare BMC System Inventory with installed hardware
 purpose: 'Priority: P2. Available fields depend on platform support.'
 steps: |
-  1. Start the job and enter the BMC IP, username, and password when
-     press 'Enter'. When the test case is executed, no checkbox prompt
-     will appear. Please enter the BMC_IP on the first line and press
-     Enter to confirm; enter the username on the second line and press
-     Enter to confirm; then enter the password on the third line and
-     press Enter to confirm. The password may be echoed in Checkbox.
+  1. Start this job after the Sensor job. It uses the saved credentials
+     without prompting again and then removes them, even on failure.
+     Rerun the credentials job before repeating any of these checks.
   2. Open System Inventory and inspect System, Processor, Memory
      Controller, Baseboard, Power, Thermal, PCIE Function, and Storage.
   3. Compare the job output, identities, capacities, and counts with

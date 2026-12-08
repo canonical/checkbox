@@ -6,6 +6,7 @@ description: |
   tests. Run disruptive installation and power-control tests only on
   approved lab systems with the required media and recovery procedures.
 include:
+  - sutton-bmc/credentials
   - sutton-bmc/dashboard
   - sutton-bmc/sensors
   - sutton-bmc/inventory

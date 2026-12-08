@@ -3,12 +3,14 @@ import io
 import os
 import stat
 import subprocess
+import tempfile
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import TestCase
 from unittest.mock import patch
 
+import bmc_cli
 from bmc_cli import (
     QueryError,
     Redfish,
@@ -788,6 +790,116 @@ class BmcPasswordInputTests(TestCase):
         self.assertIn('"name": "CPU"', output.getvalue())
         self.assertIn('"reading": "50"', output.getvalue())
         self.assertNotIn("pass", output.getvalue())
+
+
+class BmcSavedCredentialsTests(TestCase):
+    def setUp(self):
+        runtime = tempfile.TemporaryDirectory()
+        self.addCleanup(runtime.cleanup)
+        os.chmod(runtime.name, 0o700)
+        environment = patch.dict(
+            os.environ,
+            {
+                "XDG_RUNTIME_DIR": runtime.name,
+                "PLAINBOX_SESSION_SHARE": (
+                    "/var/tmp/checkbox-ng/sessions/"
+                    "test.session/session-share"
+                ),
+            },
+        )
+        environment.start()
+        self.addCleanup(environment.stop)
+
+    def save(self):
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("sys.stdin", io.StringIO("192.0.2.1\noperator\npass\n"))
+            )
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            return bmc_main(["credentials", "--password-stdin"])
+
+    def test_setup_passes_on_input_and_commands_reuse_without_prompting(self):
+        self.assertEqual(self.save(), 0)
+        path = bmc_cli.credential_cache_path()
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(
+            bmc_cli.load_credentials(), ("192.0.2.1", "operator", "pass")
+        )
+        with ExitStack() as stack:
+            stack.enter_context(patch("sys.stdin", io.StringIO("")))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            collect = stack.enter_context(
+                patch(
+                    "bmc_cli.collect",
+                    return_value={"unavailable": False, "diagnostics": {}},
+                )
+            )
+            stack.enter_context(
+                patch("bmc_cli.render_dashboard", return_value="dashboard")
+            )
+            self.assertEqual(dashboard_main(["--saved-credentials"]), 0)
+            self.assertEqual(
+                collect.call_args[0][:3], ("192.0.2.1", "operator", "pass")
+            )
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="ipmi-sensors")
+            )
+            session = stack.enter_context(patch("bmc_cli.freeipmi_session"))
+            stack.enter_context(
+                patch("bmc_cli.parse_sensor_details", return_value=[])
+            )
+            self.assertEqual(sensor_main(["--saved-credentials"]), 0)
+            session.assert_called_once_with("192.0.2.1", "operator", "pass")
+
+    def test_inventory_removes_credentials_even_when_collection_fails(self):
+        self.assertEqual(self.save(), 0)
+        path = bmc_cli.credential_cache_path()
+        with ExitStack() as stack:
+            stack.enter_context(patch("sys.stdin", io.StringIO("")))
+            stack.enter_context(redirect_stdout(io.StringIO()))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="curl")
+            )
+            stack.enter_context(patch("bmc_cli.Redfish"))
+            stack.enter_context(
+                patch(
+                    "bmc_cli.collect_inventory",
+                    side_effect=QueryError("failed"),
+                )
+            )
+            self.assertEqual(inventory_main(["--saved-credentials"]), 2)
+        self.assertFalse(path.exists())
+        with self.assertRaisesRegex(QueryError, "credentials"):
+            bmc_cli.load_credentials()
+
+    def test_missing_or_unprotected_runtime_directory_fails_closed(self):
+        with patch.dict(os.environ, {"XDG_RUNTIME_DIR": ""}):
+            with self.assertRaisesRegex(QueryError, "runtime"):
+                bmc_cli.credential_cache_path()
+        with patch.dict(os.environ, {"XDG_RUNTIME_DIR": "/tmp"}):
+            with self.assertRaisesRegex(QueryError, "Private"):
+                bmc_cli.credential_cache_path()
+
+    def test_expired_or_unprotected_cache_fails_closed(self):
+        with patch("bmc_cli.time.time", return_value=100):
+            self.assertEqual(self.save(), 0)
+        path = bmc_cli.credential_cache_path()
+        with patch("bmc_cli.time.time", return_value=100 + 60 * 60 * 3):
+            with self.assertRaisesRegex(QueryError, "expired"):
+                bmc_cli.load_credentials()
+        self.assertFalse(path.exists())
+        self.assertEqual(self.save(), 0)
+        path.chmod(0o644)
+        with self.assertRaisesRegex(QueryError, "permissions"):
+            bmc_cli.load_credentials()
+
+    def test_setup_rejects_credentials_too_large_for_cache(self):
+        with self.assertRaisesRegex(QueryError, "too large"):
+            bmc_cli.save_credentials("192.0.2.1", "operator", "x" * 5000)
+        self.assertFalse(bmc_cli.credential_cache_path().exists())
 
 
 class BmcDashboardFallbackTests(TestCase):

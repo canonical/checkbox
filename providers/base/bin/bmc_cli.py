@@ -12,9 +12,11 @@ import re
 import shutil
 import socket
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
+import time
 import warnings
 from collections import Counter
 from contextlib import ExitStack, contextmanager
@@ -449,6 +451,140 @@ def read_password(from_stdin):
         return getpass.getpass("Password: ")
 
 
+CREDENTIAL_LIFETIME = 2 * 60 * 60
+
+
+def credential_cache_path():
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    session = os.environ.get("PLAINBOX_SESSION_SHARE")
+    if not runtime or not session or not os.path.isabs(session):
+        raise QueryError("Private runtime and Checkbox session are required")
+    try:
+        info = os.lstat(runtime)
+    except OSError as exc:
+        raise QueryError("Private runtime directory is unavailable") from exc
+    if (
+        not stat.S_ISDIR(info.st_mode)
+        or info.st_uid != os.geteuid()
+        or stat.S_IMODE(info.st_mode) & 0o077
+    ):
+        raise QueryError("Private runtime directory is not owner-only")
+    name = hashlib.sha256(os.fsencode(session)).hexdigest()
+    return Path(runtime) / f"checkbox-bmc-{name}.json"
+
+
+def clear_credentials():
+    try:
+        credential_cache_path().unlink()
+    except FileNotFoundError:
+        pass
+
+
+def save_credentials(target, user, password):
+    path = credential_cache_path()
+    data = json.dumps(
+        {
+            "target": target,
+            "user": user,
+            "password": password,
+            "expires": time.time() + CREDENTIAL_LIFETIME,
+        }
+    )
+    if len(data.encode("utf-8")) > 4096:
+        raise QueryError("BMC credentials are too large to save")
+    fd, temporary = tempfile.mkstemp(
+        prefix=".checkbox-bmc-", dir=str(path.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(data)
+        os.replace(temporary, str(path))
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def load_credentials():
+    path = credential_cache_path()
+    try:
+        with os.fdopen(
+            os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW),
+            "r",
+            encoding="utf-8",
+        ) as stream:
+            info = os.fstat(stream.fileno())
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_uid != os.geteuid()
+                or info.st_nlink != 1
+                or stat.S_IMODE(info.st_mode) != 0o600
+                or info.st_size > 4096
+            ):
+                raise QueryError(
+                    "Saved BMC credentials have unsafe permissions"
+                )
+            data = json.load(stream)
+    except FileNotFoundError as exc:
+        raise QueryError(
+            "BMC credentials unavailable; rerun credentials job"
+        ) from exc
+    except (OSError, ValueError) as exc:
+        raise QueryError("Cannot read saved BMC credentials") from exc
+    if (
+        not isinstance(data, dict)
+        or not isinstance(data.get("target"), str)
+        or not isinstance(data.get("user"), str)
+        or not isinstance(data.get("password"), str)
+        or not isinstance(data.get("expires"), (int, float))
+        or not data["user"]
+        or not data["password"]
+    ):
+        raise QueryError("Saved BMC credentials are invalid")
+    if time.time() >= data["expires"]:
+        clear_credentials()
+        raise QueryError("BMC credentials expired; rerun credentials job")
+    try:
+        ipaddress.ip_address(data["target"])
+    except ValueError as exc:
+        raise QueryError("Saved BMC address is invalid") from exc
+    return data["target"], data["user"], data["password"]
+
+
+def credentials_main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(
+        prog=prog,
+        description="Save BMC credentials for this Checkbox session.",
+    )
+    parser.add_argument("--password-stdin", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        clear_credentials()
+        print("BMC IP:", file=sys.stderr, flush=True)
+        target = str(ipaddress.ip_address(input().strip()))
+        if "%" in target:
+            raise ValueError("use a routable IP without a scope identifier")
+        print("Username:", file=sys.stderr, flush=True)
+        user = input().strip()
+        password = read_password(args.password_stdin)
+        if not user or not password:
+            raise ValueError("username and password must not be empty")
+        save_credentials(target, user, password)
+    except (
+        ValueError,
+        EOFError,
+        getpass.GetPassWarning,
+        OSError,
+        QueryError,
+    ) as exc:
+        print(f"Cannot save BMC credentials: {exc}", file=sys.stderr)
+        return 2
+    except KeyboardInterrupt:
+        print("\nCancelled.", file=sys.stderr)
+        return 130
+    print("BMC credentials saved for this session.")
+    return 0
+
+
 class Redfish:
     def __init__(self, target, user, password, ca_file, tls_name=None):
         self.target = target
@@ -817,10 +953,16 @@ def dashboard_main(argv=None, *, prog=None):
         "--tls-name",
         help="Certificate DNS name; connect directly to the entered BMC IP",
     )
-    parser.add_argument(
+    auth = parser.add_mutually_exclusive_group()
+    auth.add_argument(
         "--password-stdin",
         action="store_true",
         help="Read password from stdin (launcher input may be echoed)",
+    )
+    auth.add_argument(
+        "--saved-credentials",
+        action="store_true",
+        help="Use credentials saved by the Checkbox BMC credentials job",
     )
     parser.add_argument(
         "--ipmi-only", action="store_true", help="Do not query Redfish"
@@ -837,12 +979,15 @@ def dashboard_main(argv=None, *, prog=None):
         if args.tls_name:
             validate_tls_name(args.tls_name)
         with ExitStack() as cleanup:
-            print("BMC IP:", file=sys.stderr, flush=True)
-            target = str(ipaddress.ip_address(input().strip()))
-            if "%" in target:
-                raise ValueError(
-                    "use a routable IP without a scope identifier"
-                )
+            if args.saved_credentials:
+                target, user, password = load_credentials()
+            else:
+                print("BMC IP:", file=sys.stderr, flush=True)
+                target = str(ipaddress.ip_address(input().strip()))
+                if "%" in target:
+                    raise ValueError(
+                        "use a routable IP without a scope identifier"
+                    )
             if args.show_fingerprint:
                 der = peer_certificate(target, args.tls_name)
                 fingerprint = ":".join(
@@ -855,9 +1000,10 @@ def dashboard_main(argv=None, *, prog=None):
                 ca_file = certificate_file(
                     cleanup, target, args.tls_name, args.certificate_sha256
                 )
-            print("Username:", file=sys.stderr, flush=True)
-            user = input().strip()
-            password = read_password(args.password_stdin)
+            if not args.saved_credentials:
+                print("Username:", file=sys.stderr, flush=True)
+                user = input().strip()
+                password = read_password(args.password_stdin)
             if not user or not password:
                 raise ValueError("username and password must not be empty")
             result = collect(
@@ -1167,32 +1313,44 @@ def inventory_main(argv=None, *, prog=None):
         help="Independently verified fingerprint (hex or OpenSSL output line)",
     )
     parser.add_argument("--tls-name", help="DNS name on the BMC certificate")
-    parser.add_argument(
+    auth = parser.add_mutually_exclusive_group()
+    auth.add_argument(
         "--password-stdin",
         action="store_true",
         help="Read password from stdin (launcher input may be echoed)",
     )
+    auth.add_argument(
+        "--saved-credentials",
+        action="store_true",
+        help="Use credentials saved by the Checkbox BMC credentials job",
+    )
     args = parser.parse_args(argv)
     try:
-        if not shutil.which("curl"):
-            raise QueryError("curl not on PATH")
-        if args.tls_name:
-            validate_tls_name(args.tls_name)
         with ExitStack() as cleanup:
-            print("BMC IP:", file=sys.stderr, flush=True)
-            target = str(ipaddress.ip_address(input().strip()))
-            if "%" in target:
-                raise ValueError(
-                    "use a routable IP without a scope identifier"
-                )
+            if args.saved_credentials:
+                cleanup.callback(clear_credentials)
+            if not shutil.which("curl"):
+                raise QueryError("curl not on PATH")
+            if args.tls_name:
+                validate_tls_name(args.tls_name)
+            if args.saved_credentials:
+                target, user, password = load_credentials()
+            else:
+                print("BMC IP:", file=sys.stderr, flush=True)
+                target = str(ipaddress.ip_address(input().strip()))
+                if "%" in target:
+                    raise ValueError(
+                        "use a routable IP without a scope identifier"
+                    )
             ca_file = args.ca_file
             if args.certificate_sha256:
                 ca_file = certificate_file(
                     cleanup, target, args.tls_name, args.certificate_sha256
                 )
-            print("Username:", file=sys.stderr, flush=True)
-            user = input().strip()
-            password = read_password(args.password_stdin)
+            if not args.saved_credentials:
+                print("Username:", file=sys.stderr, flush=True)
+                user = input().strip()
+                password = read_password(args.password_stdin)
             if not user or not password:
                 raise ValueError("username and password must not be empty")
             client = Redfish(target, user, password, ca_file, args.tls_name)
@@ -1541,10 +1699,16 @@ def sensor_main(argv=None, *, prog=None):
             "Show BMC sensor names, types and readings " "using FreeIPMI."
         ),
     )
-    parser.add_argument(
+    auth = parser.add_mutually_exclusive_group()
+    auth.add_argument(
         "--password-stdin",
         action="store_true",
         help="Read password from stdin (launcher input may be echoed)",
+    )
+    auth.add_argument(
+        "--saved-credentials",
+        action="store_true",
+        help="Use credentials saved by the Checkbox BMC credentials job",
     )
     args = parser.parse_args(argv)
     try:
@@ -1553,13 +1717,18 @@ def sensor_main(argv=None, *, prog=None):
                 "ipmi-sensors not on PATH; on Ubuntu run "
                 "'sudo apt install freeipmi-tools'"
             )
-        print("BMC IP:", file=sys.stderr, flush=True)
-        target = str(ipaddress.ip_address(input().strip()))
-        if "%" in target:
-            raise ValueError("use a routable IP without a scope identifier")
-        print("Username:", file=sys.stderr, flush=True)
-        user = input().strip()
-        password = read_password(args.password_stdin)
+        if args.saved_credentials:
+            target, user, password = load_credentials()
+        else:
+            print("BMC IP:", file=sys.stderr, flush=True)
+            target = str(ipaddress.ip_address(input().strip()))
+            if "%" in target:
+                raise ValueError(
+                    "use a routable IP without a scope identifier"
+                )
+            print("Username:", file=sys.stderr, flush=True)
+            user = input().strip()
+            password = read_password(args.password_stdin)
         with freeipmi_session(target, user, password) as ipmi:
             sensors = parse_sensor_details(
                 ipmi.sensor_output("--output-sensor-thresholds")
@@ -1585,6 +1754,7 @@ def sensor_main(argv=None, *, prog=None):
 
 
 COMMANDS = {
+    "credentials": credentials_main,
     "dashboard": dashboard_main,
     "inventory": inventory_main,
     "sensor": sensor_main,

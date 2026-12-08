@@ -15,6 +15,7 @@ bootstrap_include: []
 id: va-api-automated
 name: Hardware video acceleration tests (automated)
 unit: test plan
-include:
+bootstrap_include:
   - va-api/vainfo
+include:
   - va-api/va-initialize

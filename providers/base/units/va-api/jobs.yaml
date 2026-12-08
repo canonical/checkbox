@@ -17,10 +17,6 @@ summary: List the VA-API codec profiles and entrypoints advertised by the driver
 category_id: va-api
 imports:
   - from com.canonical.plainbox import manifest
-requires:
-  - executable.name == 'vainfo'
-  - cpuinfo.platform == 'x86_64'
-  - manifest.has_va_api == 'True'
 plugin: resource
 command: va_profile_check.py resource
 ---

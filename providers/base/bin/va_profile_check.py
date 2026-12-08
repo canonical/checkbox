@@ -112,15 +112,20 @@ def feature_declared(feature):
 
 
 def cmd_resource():
-    features = get_supported_features(run_vainfo())
-    for feature, entry in sorted(features.items()):
-        print("profile: {}".format(entry["profile"]))
-        print("profile_name: {}".format(entry["profile_name"]))
-        print(
-            "entrypoints: {}".format(", ".join(sorted(entry["entrypoints"])))
-        )
-        print("direction: {}".format(entry["direction"]))
-        print("feature: {}".format(feature))
+    try:
+        features = get_supported_features(run_vainfo())
+        for feature, entry in sorted(features.items()):
+            print("profile: {}".format(entry["profile"]))
+            print("profile_name: {}".format(entry["profile_name"]))
+            print(
+                "entrypoints: {}".format(", ".join(sorted(entry["entrypoints"])))
+            )
+            print("direction: {}".format(entry["direction"]))
+            print("feature: {}".format(feature))
+            print()
+    except FileNotFoundError:
+        # If vainfo cannot be found, the resource job should not report
+        # anything.
         print()
     return 0
 

@@ -103,7 +103,7 @@ def run_vainfo():
 
 
 def get_manifest_key(feature):
-    return "{}::{}".format(NAMESPACE, feature)
+    return f"{NAMESPACE}::{feature}"
 
 
 def feature_declared(feature):
@@ -115,15 +115,12 @@ def cmd_resource():
     try:
         features = get_supported_features(run_vainfo())
         for feature, entry in sorted(features.items()):
-            print("profile: {}".format(entry["profile"]))
-            print("profile_name: {}".format(entry["profile_name"]))
-            print(
-                "entrypoints: {}".format(
-                    ", ".join(sorted(entry["entrypoints"]))
-                )
-            )
-            print("direction: {}".format(entry["direction"]))
-            print("feature: {}".format(feature))
+            print(f"profile: {entry["profile"]}")
+            print(f"profile_name: {entry["profile_name"]}")
+            entrypoints = ", ".join(sorted(entry["entrypoints"]))
+            print(f"entrypoints: {entrypoints}")
+            print(f"direction: {entry["direction"]}")
+            print(f"feature: {feature}")
             print()
     except FileNotFoundError:
         # If vainfo cannot be found, the resource job should not report
@@ -134,11 +131,11 @@ def cmd_resource():
 
 def cmd_forward(feature):
     if feature_declared(feature):
-        print("OK: {} is declared as supported on this device".format(feature))
+        print(f"OK: {feature} is declared as supported on this device")
         return 0
     raise SystemExit(
-        "ERROR: the VA driver advertises {} but this feature is not "
-        "declared in the DUT manifest".format(feature)
+        f"ERROR: the VA driver advertises {feature} but this feature is not "
+        "declared in the DUT manifest"
     )
 
 
@@ -146,10 +143,10 @@ def cmd_reverse(feature):
     features = get_supported_features(run_vainfo())
     if feature not in features:
         raise SystemExit(
-            "ERROR: {feature} is declared in the DUT manifest "
+            f"ERROR: {feature} is declared in the DUT manifest "
             "but not supported by the VA driver."
         )
-    print("OK: {feature} is supported by the VA driver")
+    print(f"OK: {feature} is supported by the VA driver")
     return 0
 
 

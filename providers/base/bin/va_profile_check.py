@@ -118,7 +118,9 @@ def cmd_resource():
             print("profile: {}".format(entry["profile"]))
             print("profile_name: {}".format(entry["profile_name"]))
             print(
-                "entrypoints: {}".format(", ".join(sorted(entry["entrypoints"])))
+                "entrypoints: {}".format(
+                    ", ".join(sorted(entry["entrypoints"]))
+                )
             )
             print("direction: {}".format(entry["direction"]))
             print("feature: {}".format(feature))

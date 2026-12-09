@@ -29,12 +29,14 @@ Heuristics for udisks2.
     Bug tracker: http://bugs.freedesktop.org/ (using systemd product)
 """
 
-from checkbox_support.parsers.udevadm import CARD_READER_RE
-from checkbox_support.parsers.udevadm import FLASH_RE
-from checkbox_support.parsers.udevadm import GENERIC_RE
+from checkbox_support.parsers.udevadm import (
+    CARD_READER_RE,
+    FLASH_RE,
+    GENERIC_RE,
+)
 
 
-def is_memory_card(vendor, model, udisks2_media):
+def is_memory_card(vendor: str, model: str, udisks2_media: "str | None"):
     """
     Check if the device seems to be a memory card
 
@@ -60,6 +62,4 @@ def is_memory_card(vendor, model, udisks2_media):
     # XXX: This seems odd but strangely enough seems to gets the job done. I
     # guess if I should start filing tons of bugs/patches on udev/udisks2 to
     # just have a few more rules and make this rule obsolete.
-    if GENERIC_RE.search(vendor):
-        return True
-    return False
+    return bool(GENERIC_RE.search(vendor))

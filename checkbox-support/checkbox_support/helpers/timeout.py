@@ -23,17 +23,18 @@ Utility class that provides functionalities connected to placing timeouts on
 functions
 """
 
-import os
-import shutil
-import pickle
-import traceback
-import subprocess
-
-from queue import Empty
-from functools import partial, wraps
-from unittest.mock import patch
-from contextlib import suppress
 import multiprocessing
+import os
+import pickle
+import shutil
+import subprocess
+import traceback
+from collections.abc import Callable
+from contextlib import suppress
+from functools import partial, wraps
+from queue import Empty
+from typing import Any
+from unittest.mock import patch
 
 # The inner function `_f` in run_with_timeout may be a closure and cannot be
 # pickled, so it requires the "fork" start method. Python 3.14 changed the
@@ -43,7 +44,7 @@ Process = _fork_context.Process
 Queue = _fork_context.Queue
 
 
-def is_picklable(value):
+def is_picklable(value: object):
     """
     This function checks if an object is picklable. This is used here because
     to propagate a value via a multiprocessing queue, it has to be picklable.
@@ -57,7 +58,7 @@ def is_picklable(value):
     return False
 
 
-def kill_tree(pid):
+def kill_tree(pid: int):
     """
     Kill a process tree
 
@@ -76,7 +77,13 @@ def kill_tree(pid):
     return subprocess.run(f"kill -9 {pid}", shell=True)
 
 
-def run_with_timeout(f, timeout_s, *args, **kwargs):
+# the correct way to do this after 3.12 is
+# def run_with_timeout[**P, R](
+#     f: Callable[P, R], timeout_s: float, *args: P.args, **kwargs: P.kwargs
+# ) -> R:
+def run_with_timeout(
+    f: "Callable[..., Any]", timeout_s: float, *args: Any, **kwargs: Any
+) -> Any:
     """
     Runs a function with the given args and kwargs. If the function doesn't
     terminate within timeout_s seconds, this raises TimeoutError the function
@@ -168,15 +175,15 @@ def run_with_timeout(f, timeout_s, *args, **kwargs):
     )
 
 
-def timeout(timeout_s):
+def timeout(timeout_s: float):
     """
     Lets the decorated function run for up to timeout_s seconds. If the
     function doesn't terminate within the timeout, raises TimeoutError
     """
 
-    def timeout_timeout_s(f):
+    def timeout_timeout_s(f: "Callable[..., Any]"):
         @wraps(f)
-        def _f(*args, **kwargs):
+        def _f(*args: Any, **kwargs: Any):
             return run_with_timeout(f, timeout_s, *args, **kwargs)
 
         return _f
@@ -184,7 +191,9 @@ def timeout(timeout_s):
     return timeout_timeout_s
 
 
-def fake_run_with_timeout(f, timeout_s, *args, **kwargs):
+def fake_run_with_timeout(
+    f: "Callable[..., Any]", timeout_s: float, *args: Any, **kwargs: Any
+):
     return f(*args, **kwargs)
 
 

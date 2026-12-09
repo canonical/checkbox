@@ -18,17 +18,39 @@ Manifest gate: `has_nvidia_cuda`.
 
 Checkbox never clones or builds cuda-samples.  The tree must be cloned
 **at the tag matching the installed CUDA version** and built before
-Checkbox runs:
+Checkbox runs.
 
-- **Classic**: provisioning (or the operator) clones and builds the
-  tree, conventionally at `/opt/nvidia/cuda-samples` (NVIDIA's Jetson
-  BSP layout).  Any other location works via `CUDA_SAMPLES_PATH`.
-- **Ubuntu Core**: the cuda-samples snap ships the prebuilt tree and
-  must expose it at `/snap/<name>/current/cuda-samples` — the layout
-  this suite auto-discovers. A snap-shipped tree is run through the
-  snap's own app, `<name>.run <category> <sample>`, the same call an
-  end user makes: only inside the snap are the NVIDIA libraries on the
-  loader path, so no `LD_LIBRARY_PATH` is needed in the launcher.
+**Supported setup, on classic and on Ubuntu Core: the prebuilt
+snaps.** Install the cuda-samples snap and its companion library snap
+on the device (see the README of the snap recipe for the commands).
+The same two snaps, the same call and the same jobs then apply to
+every image:
+
+- The snap ships the prebuilt tree at
+  `/snap/<name>/current/cuda-samples`, the layout this suite
+  auto-discovers.
+- A snap-shipped tree is run through the snap's own app,
+  `<name>.run <category> <sample>`, the same call an end user makes:
+  only inside the snap are the NVIDIA libraries on the loader path, so
+  no `LD_LIBRARY_PATH` is needed in the launcher.
+- With no arguments, that app runs a sample as NVIDIA's own test
+  runner does, with the arguments of NVIDIA's `test_args.json`. A
+  graphics sample then compares its result with a reference file and
+  stops, so it also runs on an image with no display. The suite gives
+  no arguments, so it needs no list of arguments of its own.
+- The graphics samples (OpenGL, EGL, Vulkan) need the Mesa content
+  snap of the snap's base (`mesa-core22`, `mesa-2404` or `mesa-2604`).
+  snapd installs and connects it with the samples snap when the device
+  can get to the snap store. Without it, a graphics sample fails with
+  a message that gives the two commands to connect it; the other
+  samples are not affected.
+
+A classic tree that the operator clones and builds on the device,
+conventionally at `/opt/nvidia/cuda-samples` (NVIDIA's Jetson BSP
+layout) or at `CUDA_SAMPLES_PATH`, still works. It needs the CUDA
+toolkit and a build on each device, and the suite runs each of its
+samples with no arguments, so a graphics sample in such a tree opens a
+window and does not stop by itself.
 
 The `ce-oem-cuda/samples-readiness` job fails the whole suite early when the
 tree is missing, contains no built binaries, or (for git checkouts) is

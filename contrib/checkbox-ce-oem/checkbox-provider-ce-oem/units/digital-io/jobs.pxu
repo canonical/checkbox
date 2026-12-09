@@ -3,8 +3,10 @@ _summary: Generates a digital I/O loopback ports mapping for digital I/O loopbac
 _description:
     A digital I/O loopback ports mapping. By giving a pair of digital I/O port on machnie to generates test jobs.
     Usage of parameter:
-        DIGITAL_IO_LOOPBACK_GPIO=do_port:do_gpio_pin:di_port:di_gpio_pin do_port:do_gpio_pin:di_port:di_gpio_pin ...
-    e.g. DIGITAL_IO_LOOPBACK_GPIO=1:733:2:765 3:734:4:766
+        DIGITAL_IO_LOOPBACK_GPIO=do_port:do_gpio_pin:di_port:di_gpio_pin[:inverted] ...
+    Add ":inverted" when the DI reads the inverse of the value written to
+    the DO (the DO or the DI is active-low).
+    e.g. DIGITAL_IO_LOOPBACK_GPIO=1:733:2:765 3:734:4:766:inverted
 estimated_duration: 0.02
 category_id: digital-io
 plugin: resource
@@ -24,9 +26,10 @@ command: resource_digital_io_loopback_mapping_gpio.sh
 unit: template
 template-resource: ce-oem-digital-io/loopback_mapping_gpio
 template-unit: job
-_template-summary: Loopback tests for the DO{DO}-DI{DI} pin control by GPIO
-id: ce-oem-digital-io/loopback_gpio_DO{DO}-DI{DI}
-_summary: To test loopback between DO{DO} and DI{DI}
+template-engine: jinja2
+_template-summary: Loopback tests for the DO-DI pin control by GPIO
+id: ce-oem-digital-io/loopback_gpio_DO{{ DO }}-DI{{ DI }}
+_summary: To test loopback between DO{{ DO }} and DI{{ DI }}
 plugin: shell
 user: root
 category_id: digital-io
@@ -36,9 +39,9 @@ requires: manifest.has_digital_io == 'True'
 flags: also-after-suspend
 command:
     echo "## Perform the digital I/O loopback test"
-    echo "DO{DO} gpio pin is {DO_GPIO}"
-    echo "DI{DI} gpio pin is {DI_GPIO}"
-    digital_io_loopback_test.py -o {DO_GPIO} -i {DI_GPIO}
+    echo "DO{{ DO }} gpio pin is {{ DO_GPIO }}"
+    echo "DI{{ DI }} gpio pin is {{ DI_GPIO }}"
+    digital_io_loopback_test.py -o {{ DO_GPIO }} -i {{ DI_GPIO }} {% if INVERTED == "yes" %}--inverted{% endif %}
 
 
 id: ce-oem-digital-io/loopback_mapping_serial

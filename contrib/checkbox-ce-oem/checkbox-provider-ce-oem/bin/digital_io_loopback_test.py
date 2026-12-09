@@ -12,18 +12,23 @@ class DigitalIOSysFsController:
     def __init__(self):
         pass
 
-    def run_test(self, out_port, in_port):
+    def run_test(self, out_port, in_port, inverted=False):
         """Launch GPIO test
 
         Args:
             out_port (str): the gpio port of DO
             in_port (str): the gpio port of DI
+            inverted (bool): the DI reads the inverse of the DO value
 
         Raises:
             SystemExit: exit with the test result
         """
-        print("# GPIO loopback test. out:{}, in:{}".format(out_port, in_port))
-        raise SystemExit(not self.loopback_test(out_port, in_port))
+        print(
+            "# GPIO loopback test. out:{}, in:{}{}".format(
+                out_port, in_port, ", inverted" if inverted else ""
+            )
+        )
+        raise SystemExit(not self.loopback_test(out_port, in_port, inverted))
 
     def check_gpio_node(self, port):
         """Check the GPIO port is exists
@@ -99,12 +104,13 @@ class DigitalIOSysFsController:
                 )
             )
 
-    def loopback_test(self, out_port, in_port):
+    def loopback_test(self, out_port, in_port, inverted=False):
         """Launch GPIO loopback test
 
         Args:
             out_port (str): the gpio port of DO
             in_port (str): the gpio port of DI
+            inverted (bool): the DI reads the inverse of the DO value
 
         Returns:
             result (bool): the test result
@@ -120,15 +126,16 @@ class DigitalIOSysFsController:
             self.set_gpio(out_port, state)
             time.sleep(1)
             real_state = self.read_gpio(in_port)
+            expected = 1 - state if inverted else state
 
-            if int(real_state) != state:
+            if int(real_state) != expected:
                 str_match = "mismatch"
                 result = False
             else:
                 str_match = "match"
             print(
                 "# Digital state {}. expected: {} real: {}\n".format(
-                    str_match, state, real_state
+                    str_match, expected, real_state
                 )
             )
         return result
@@ -142,10 +149,18 @@ def main():
     parser.add_argument(
         "-i", "--di_pin", help="Provide the gpio pin of digital input port."
     )
+    parser.add_argument(
+        "--inverted",
+        action="store_true",
+        help=(
+            "The DI reads the inverse of the value written to the DO\n"
+            "(the DO or the DI is active-low)."
+        ),
+    )
     args = parser.parse_args()
 
     obj = DigitalIOSysFsController()
-    obj.run_test(args.do_pin, args.di_pin)
+    obj.run_test(args.do_pin, args.di_pin, args.inverted)
 
 
 if __name__ == "__main__":

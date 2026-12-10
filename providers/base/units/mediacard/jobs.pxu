@@ -237,7 +237,7 @@ _purpose:
 
 unit: template
 template-resource: removable_partition
-template-filter: removable_partition.bus == 'mediacard'
+template-filter: removable_partition.bus == 'mediacard' and removable_partition.symlink_uuid != ''
 template-unit: job
 plugin: shell
 category_id: com.canonical.plainbox::mediacard

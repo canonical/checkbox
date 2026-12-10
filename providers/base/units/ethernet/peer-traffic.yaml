@@ -1,0 +1,60 @@
+# Copyright 2026 Canonical Ltd.
+# SPDX-License-Identifier: GPL-3.0-only
+id: ethernet/iperf3-peer-tcp-forward
+summary: Verify TCP throughput to a prepared iperf3 peer
+purpose: |
+  Use a caller-selected interface and an existing same-subnet peer server on
+  port 5201. Require the supplied percentage of reported maximum link speed.
+  Use one worker and preserve other interfaces. The shared helper may bring
+  the selected interface UP and saves/restores routes. The caller owns peer
+  readiness, network configuration and final restoration.
+plugin: shell
+user: root
+category_id: com.canonical.plainbox::ethernet
+estimated_duration: 60
+requires:
+  - executable.name == 'iperf3'
+  - executable.name == 'ip'
+  - executable.name == 'ethtool'
+environ:
+  - TEST_INTERFACE_IPERF
+  - TEST_TARGET_IPERF
+  - IPERF_RUNTIME
+  - IPERF_TCP_FAIL_THRESHOLD
+command: |
+  : "${TEST_INTERFACE_IPERF:?Supply the prepared test interface}"
+  : "${TEST_TARGET_IPERF:?Supply the peer test IP}"
+  : "${IPERF_RUNTIME:?Supply the test duration in seconds}"
+  : "${IPERF_TCP_FAIL_THRESHOLD:?Supply the minimum TCP percentage}"
+  test "$IPERF_RUNTIME" -gt 0 || exit 1
+  test "$IPERF_TCP_FAIL_THRESHOLD" -ge 0 && test "$IPERF_TCP_FAIL_THRESHOLD" -le 100 || exit 1
+  network.py test -i "$TEST_INTERFACE_IPERF" -t iperf -3 --target "$TEST_TARGET_IPERF" --runtime "$IPERF_RUNTIME" --fail-threshold "$IPERF_TCP_FAIL_THRESHOLD" --num-threads 1 --dont-toggle-ifaces
+---
+id: ethernet/iperf3-peer-tcp-reverse
+summary: Verify TCP throughput from a prepared iperf3 peer
+purpose: |
+  The client initiates the test, but the peer sends TCP traffic to the selected
+  interface. Uses the same explicit duration and percentage criterion as the
+  forward test. Requires an existing peer server on port 5201. Preserves other
+  interfaces; shared-helper UP and route save/restore behaviour still applies.
+plugin: shell
+user: root
+category_id: com.canonical.plainbox::ethernet
+estimated_duration: 60
+requires:
+  - executable.name == 'iperf3'
+  - executable.name == 'ip'
+  - executable.name == 'ethtool'
+environ:
+  - TEST_INTERFACE_IPERF
+  - TEST_TARGET_IPERF
+  - IPERF_RUNTIME
+  - IPERF_TCP_FAIL_THRESHOLD
+command: |
+  : "${TEST_INTERFACE_IPERF:?Supply the prepared test interface}"
+  : "${TEST_TARGET_IPERF:?Supply the peer test IP}"
+  : "${IPERF_RUNTIME:?Supply the test duration in seconds}"
+  : "${IPERF_TCP_FAIL_THRESHOLD:?Supply the minimum TCP percentage}"
+  test "$IPERF_RUNTIME" -gt 0 || exit 1
+  test "$IPERF_TCP_FAIL_THRESHOLD" -ge 0 && test "$IPERF_TCP_FAIL_THRESHOLD" -le 100 || exit 1
+  network.py test -i "$TEST_INTERFACE_IPERF" -t iperf -3 --target "$TEST_TARGET_IPERF" --runtime "$IPERF_RUNTIME" --fail-threshold "$IPERF_TCP_FAIL_THRESHOLD" --num-threads 1 --dont-toggle-ifaces --reverse

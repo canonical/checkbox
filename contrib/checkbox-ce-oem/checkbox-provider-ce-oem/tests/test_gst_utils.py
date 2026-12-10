@@ -1,11 +1,14 @@
 import os
+import tempfile
 import unittest
 from unittest import mock
 
 from gst_utils import (
     MetadataValidator,
     _identify_gst_bin_from_snap,
+    generate_artifact_name,
     get_gst_env,
+    stage_artifacts,
 )
 
 
@@ -76,6 +79,42 @@ class TestMetadataValidatorCodec(unittest.TestCase):
         validator = MetadataValidator(file_path="out.webm")
         # Raises SystemExit when the codec is unmapped or missing.
         validator.validate("codec", "v4l2vp9enc").is_valid()
+
+
+class TestStageArtifacts(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.home = os.path.join(tmp.name, "home")
+        self.share = os.path.join(tmp.name, "share")
+        os.makedirs(self.home)
+        patcher = mock.patch.dict(os.environ, {"HOME": self.home})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = mock.patch("gst_utils.PLAINBOX_SESSION_SHARE", self.share)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_artifact_is_written_under_home(self):
+        artifact = generate_artifact_name(extension="mkv")
+        self.assertTrue(artifact.startswith(self.home + os.sep))
+        self.assertTrue(artifact.endswith(".mkv"))
+        self.assertTrue(os.path.isdir(os.path.dirname(artifact)))
+
+    def test_leftover_artifact_is_moved_even_on_failure(self):
+        with self.assertRaises(SystemExit):
+            with stage_artifacts():
+                artifact = generate_artifact_name()
+                open(artifact, "w").close()
+                raise SystemExit("check failed")
+        moved = os.path.join(self.share, os.path.basename(artifact))
+        self.assertTrue(os.path.isfile(moved))
+        self.assertFalse(os.path.exists(os.path.dirname(artifact)))
+
+    def test_nothing_staged_is_a_no_op(self):
+        with stage_artifacts():
+            pass
+        self.assertFalse(os.path.exists(self.share))
 
 
 if __name__ == "__main__":

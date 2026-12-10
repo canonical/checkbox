@@ -32,13 +32,17 @@ from subprocess import (
     TimeoutExpired,
 )
 import os
+from pathlib import Path
+import resource
 import shlex
 import shutil
 import stat
 import sys
+from tempfile import TemporaryDirectory
 import time
 import uuid
 import psutil
+import yaml
 from checkbox_support.disk_support import Disk
 
 # Upper limit (4 hours) for the memory stressors' variable run time
@@ -239,8 +243,80 @@ def swap_space_ok(swap_size):
     return swap.total >= min_swap_space
 
 
+def verify_pinmem(report: Path, expected: int) -> bool:
+    """Require exact bytes from one completed cycle, even after worker OOM."""
+    try:
+        (stressor,) = yaml.safe_load(report.read_text())["metrics"]
+        (instance,) = stressor["instances"]
+        if stressor["stressor"] != "pinmem":
+            raise ValueError("expected a pinmem report")
+        cycles = instance["bogo-ops"]
+        actual = instance["max-bytes-per-iouring-pin-cycle"]
+    except (OSError, yaml.YAMLError, KeyError, TypeError, ValueError) as exc:
+        print(f"Missing or invalid stress-ng pinmem metrics: {exc}")
+        return False
+    print(f"Completed cycles: {cycles}; pinned {actual} of {expected} bytes")
+    return type(cycles) is int and cycles == 1 and actual == expected
+
+
+def pinmem_cycle(expected: int) -> bool:
+    """Require a full registration and release, not just a successful exit."""
+    with TemporaryDirectory() as directory:
+        report = Path(directory) / "metrics.yaml"
+        command = (
+            "choom -n 1000 -- stress-ng --pinmem 1"
+            f" --pinmem-method io-uring --pinmem-bytes {expected}"
+            " --pinmem-cycle --pinmem-ops 1 --oom-no-child"
+            " --no-oom-adjust --timeout 90"
+            f" --metrics --yaml {shlex.quote(str(report))}"
+        )
+        try:
+            run(shlex.split(command), timeout=120, check=True)
+        except (OSError, CalledProcessError, TimeoutExpired) as exc:
+            print(f"Cannot complete {expected}-byte pin cycle: {exc}")
+            return False
+        return verify_pinmem(report, expected)
+
+
+def stress_pinmem(gib: int) -> int:
+    """Exercise a fixed long-term pin capacity without running other loads."""
+    print(f"Platform long-term pinning target: {gib} GiB", flush=True)
+    if gib <= 0:
+        print("Pin size must be a positive number of GiB")
+        return 1
+    try:
+        headroom = int(os.environ.get("STRESS_NG_PINMEM_HEADROOM_GIB", "8"))
+        if headroom < 0:
+            raise ValueError
+    except ValueError:
+        print("STRESS_NG_PINMEM_HEADROOM_GIB must be a non-negative integer")
+        return 1
+    required = gib + headroom
+    print(f"Required headroom: {headroom} GiB; need {required} GiB available")
+    if psutil.virtual_memory().available < required * 1024**3:
+        print("Insufficient available memory; target not tested")
+        return 1
+    try:
+        unlimited = resource.RLIM_INFINITY
+        resource.setrlimit(resource.RLIMIT_MEMLOCK, (unlimited, unlimited))
+    except (OSError, ValueError) as exc:
+        print(f"Cannot raise the memlock limit: {exc}; target not tested")
+        return 1
+    print("Checking pinmem tooling and io_uring with a 1 MiB pin", flush=True)
+    if not pinmem_cycle(1024**2):
+        print("1 MiB control failed; platform target not tested")
+        return 1
+    if not pinmem_cycle(gib * 1024**3):
+        print(f"Could not verify registration and release of {gib} GiB")
+        return 1
+    return 0
+
+
 def stress_memory(args):
     """Run stress-ng tests on memory."""
+
+    if args.pinmem_gib is not None:
+        return stress_pinmem(args.pinmem_gib)
 
     retval = 0
     if not swap_space_ok(args.swap_size):
@@ -442,6 +518,11 @@ def main():
     )
 
     # Memory parameters
+    memory_parser.add_argument(
+        "--pinmem-gib",
+        type=int,
+        help="Run only the io_uring pinmem test, pinning this many GiB",
+    )
     memory_parser.add_argument(
         "-b",
         "--base-time",

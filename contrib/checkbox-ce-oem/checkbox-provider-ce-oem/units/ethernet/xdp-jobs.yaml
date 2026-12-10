@@ -30,15 +30,23 @@ requires:
   - manifest.has_xdp_native_mode == 'True'
 command: |
   # Locate the kernel config: Classic uses /boot/config-$(uname -r),
-  # while some images expose /proc/config.gz.
+  # Ubuntu Core ships it in the kernel snap, and some images expose
+  # /proc/config.gz.
   config=""
   if [ -r "/boot/config-$(uname -r)" ]; then
       config="/boot/config-$(uname -r)"
   elif [ -r /proc/config.gz ]; then
       config="/proc/config.gz"
+  else
+      for f in /snap/*/current/config-"$(uname -r)"; do
+          if [ -r "$f" ]; then
+              config="$f"
+              break
+          fi
+      done
   fi
   if [ -z "$config" ]; then
-      echo "Fail: no kernel config found (/boot/config-* or /proc/config.gz)"
+      echo "Fail: no kernel config found (/boot/config-*, /proc/config.gz or /snap/<kernel>/current/config-*)"
       exit 1
   fi
   for opt in CONFIG_BPF CONFIG_BPF_SYSCALL CONFIG_BPF_JIT; do

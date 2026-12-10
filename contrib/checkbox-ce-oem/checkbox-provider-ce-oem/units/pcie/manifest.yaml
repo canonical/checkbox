@@ -1,0 +1,9 @@
+unit: manifest entry
+id: has_pcie
+name: Does platform have PCIe devices to test?
+value-type: bool
+---
+unit: manifest entry
+id: has_pcie_aer
+name: Does platform report PCIe AER error counters?
+value-type: bool

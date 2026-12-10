@@ -227,4 +227,10 @@ e.g. ALSA_UCM_LOOPBACK_PAIRING=Line2:Line1,Line4:Line3
 id: ce-oem-audio/alsa-ucm-loopback-tests (optional, default 10)
 ALSA_UCM_LOOPBACK_DURATION={seconds}
 e.g. ALSA_UCM_LOOPBACK_DURATION=10
+
+id: ce-oem-pcie/expected-device-list, ce-oem-pcie/link-speed-width-{bdf_id} (optional)
+PCIE_EXPECTED_DEVICES={KEY}[x{COUNT}][={SPEED}:{WIDTH}] ...
+{KEY} is a vendor:device ID (4 + 4 hex digits) or a PCI address with domain
+e.g. PCIE_EXPECTED_DEVICES=1234:5678x2=8.0:1 0000:03:00.0=8.0:2
+See checkbox-provider-ce-oem/units/pcie/README.md
 ```

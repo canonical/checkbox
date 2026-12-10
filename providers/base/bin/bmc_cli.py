@@ -2,10 +2,12 @@
 """Display read-only BMC data from the dashboard, inventory, or sensors."""
 
 import argparse
+import csv
 import getpass
 import hashlib
 import hmac
 import ipaddress
+import io
 import json
 import os
 import re
@@ -51,44 +53,47 @@ def keys(text):
     }
 
 
-def table_rows(text, columns):
+def csv_rows(text, columns):
     header = None
     seen = set()
     result = []
-    for line in text.splitlines():
-        if not line.strip():
-            continue
-        cells = [cell.strip() for cell in line.split("|")]
-        lower = [cell.lower() for cell in cells]
-        if lower[0] in {"id", "record id"}:
-            header = {}
-            for name, aliases in columns.items():
-                match = next((a for a in aliases if a in lower), None)
-                if match is None:
-                    raise QueryError(f"Missing FreeIPMI column: {name}")
-                header[name] = lower.index(match)
-            continue
-        if re.fullmatch(r"[-+| ]+", line):
-            continue
-        if (
-            header is None
-            or not cells[0].isdigit()
-            or cells[0] in seen
-            or len(cells) <= max(header.values())
-        ):
-            raise QueryError("Incomplete or unexpected FreeIPMI table")
-        seen.add(cells[0])
-        result.append(
-            {
-                "id": cells[0],
-                **{k: present(cells[i]) for k, i in header.items()},
-            }
-        )
+    try:
+        for raw in csv.reader(io.StringIO(text), strict=True):
+            if not raw:
+                continue
+            cells = [cell.strip() for cell in raw]
+            if header is None:
+                lower = [cell.lower() for cell in cells]
+                if lower[0] not in {"id", "record id"}:
+                    raise QueryError("Incomplete or unexpected FreeIPMI CSV")
+                header = {}
+                for name, aliases in columns.items():
+                    match = next((a for a in aliases if a in lower), None)
+                    if match is None:
+                        raise QueryError(f"Missing FreeIPMI column: {name}")
+                    header[name] = lower.index(match)
+                width = len(cells)
+                continue
+            if (
+                len(cells) != width
+                or not cells[0].isdigit()
+                or cells[0] in seen
+            ):
+                raise QueryError("Incomplete or unexpected FreeIPMI CSV")
+            seen.add(cells[0])
+            result.append(
+                {
+                    "id": cells[0],
+                    **{k: present(cells[i]) for k, i in header.items()},
+                }
+            )
+    except csv.Error as exc:
+        raise QueryError(f"Invalid FreeIPMI CSV: {exc}") from exc
     return result
 
 
 def parse_sensors(text):
-    rows = table_rows(
+    rows = csv_rows(
         text,
         {
             "name": ("name", "sensor name"),
@@ -198,7 +203,7 @@ def sel_summary(before, records, after):
     ):
         rows = []
     else:
-        rows = table_rows(records, {"name": ("name", "sensor name")})
+        rows = csv_rows(records, {"name": ("name", "sensor name")})
     if len(rows) != count:
         raise QueryError(
             f"SEL incomplete: read {len(rows)} of {count} records"
@@ -234,6 +239,7 @@ def sel_summary(before, records, after):
 
 
 def redfish_path(path, *, allow_query=False):
+    # Keep links on this Redfish origin; a prefix check would allow traversal.
     if not isinstance(path, str):
         raise QueryError("Unexpected Redfish resource link")
     resource, separator, query = path.partition("?")
@@ -262,31 +268,33 @@ def command(argv, *, secret=None, fds=(), timeout=60):
             universal_newlines=True,
             encoding="utf-8",
             errors="replace",
+            check=True,
             pass_fds=fds,
             timeout=timeout,
             env=dict(os.environ, LC_ALL="C"),
         )
+    except subprocess.CalledProcessError as exc:
+        detail = ((exc.output or "") + (exc.stderr or "")).strip()
+        if (
+            "password invalid" in detail.lower()
+            or "username invalid" in detail.lower()
+        ):
+            reason = "credentials rejected"
+        elif argv[0] == "curl" and exc.returncode == 60:
+            reason = "TLS certificate validation failed"
+        elif argv[0] == "curl" and exc.returncode == 22:
+            reason = "HTTP request rejected"
+        else:
+            reason = f"exit status {exc.returncode}"
+        raise QueryError(
+            f"{argv[0]}: {reason}" + (f": {detail}" if detail else "")
+        ) from exc
     except FileNotFoundError as exc:
         raise QueryError(f"{argv[0]} not installed or not on PATH") from exc
     except subprocess.TimeoutExpired as exc:
         raise QueryError(f"{argv[0]} timed out") from exc
     except OSError as exc:
         raise QueryError(f"Could not run {argv[0]}: {exc.strerror}") from exc
-    if result.returncode:
-        error = (result.stdout + result.stderr).lower()
-        if "password invalid" in error or "username invalid" in error:
-            reason = "credentials rejected"
-        elif "privilege" in error:
-            reason = "insufficient privilege"
-        elif "timeout" in error:
-            reason = "connection or session timed out"
-        elif argv[0] == "curl" and result.returncode == 60:
-            reason = "TLS certificate validation failed (use a trusted CA)"
-        elif argv[0] == "curl" and result.returncode == 22:
-            reason = "HTTP request rejected; check Redfish access and support"
-        else:
-            reason = f"exit status {result.returncode}"
-        raise QueryError(f"{argv[0]}: {reason}")
     return result.stdout
 
 
@@ -325,6 +333,7 @@ class FreeIPMI:
             f"--sdr-cache-directory={self.cache}",
             "--quiet-cache",
             "--output-sensor-state",
+            "--comma-separated-output",
             *options,
         )
 
@@ -337,6 +346,7 @@ class FreeIPMI:
             "ipmi-sel",
             f"--sdr-cache-directory={self.cache}",
             "--quiet-cache",
+            "--comma-separated-output",
             timeout=180,
         )
         after = self.read("ipmi-sel", "--info")
@@ -363,6 +373,8 @@ def freeipmi_session(target, user, password):
             "or exceed IPMI length limits"
         )
     with tempfile.TemporaryDirectory(prefix="bmc-sdr-") as cache:
+        # FreeIPMI needs a config path; an inherited, unlinked fd keeps the
+        # password out of process arguments and persistent files.
         with tempfile.TemporaryFile(mode="w+b", dir="/dev/shm") as config:
             os.fchmod(config.fileno(), 0o600)
             config.write(
@@ -459,6 +471,7 @@ CREDENTIAL_LIFETIME = 2 * 60 * 60
 
 
 def credential_cache_path():
+    # Checkbox session-share is persistent and created with permissive modes.
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     session = os.environ.get("PLAINBOX_SESSION_SHARE")
     if not runtime or not session or not os.path.isabs(session):
@@ -562,7 +575,7 @@ def load_credentials():
     )
 
 
-def credentials_main(argv=None, *, prog=None):
+def parse_credentials_args(argv, prog):
     parser = argparse.ArgumentParser(
         prog=prog,
         description="Save BMC credentials for this Checkbox session.",
@@ -571,7 +584,11 @@ def credentials_main(argv=None, *, prog=None):
     parser.add_argument(
         "--tls-name", help="Certificate DNS name; connect to the BMC IP"
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def credentials_main(argv=None, *, prog=None):
+    args = parse_credentials_args(argv, prog)
     try:
         clear_credentials()
         if args.tls_name:
@@ -791,8 +808,9 @@ def collect(
                     "bmc-info (IPMI revision)",
                 )
             if (
-                result["diagnostics"].get("bmc-info")
-                != "bmc-info: credentials rejected"
+                not result["diagnostics"]
+                .get("bmc-info", "")
+                .startswith("bmc-info: credentials rejected")
             ):
                 lan4 = query(
                     "ipmi-config IPv4",
@@ -952,7 +970,7 @@ def render_dashboard(result):
     return "\n".join(lines)
 
 
-def dashboard_main(argv=None, *, prog=None):
+def parse_dashboard_args(argv, prog):
     parser = argparse.ArgumentParser(
         prog=prog,
         description=(
@@ -1004,6 +1022,11 @@ def dashboard_main(argv=None, *, prog=None):
         parser.error("TLS options cannot be used with --ipmi-only")
     if args.saved_credentials and (args.ca_file or args.certificate_sha256):
         parser.error("TLS trust options cannot be used with saved credentials")
+    return args
+
+
+def dashboard_main(argv=None, *, prog=None):
+    args = parse_dashboard_args(argv, prog)
     try:
         if args.tls_name:
             validate_tls_name(args.tls_name)
@@ -1332,7 +1355,7 @@ def collect_inventory(client):
     }
 
 
-def inventory_main(argv=None, *, prog=None):
+def parse_inventory_args(argv, prog):
     parser = argparse.ArgumentParser(
         prog=prog,
         description=(
@@ -1360,6 +1383,11 @@ def inventory_main(argv=None, *, prog=None):
     args = parser.parse_args(argv)
     if args.saved_credentials and (args.ca_file or args.certificate_sha256):
         parser.error("TLS trust options cannot be used with saved credentials")
+    return args
+
+
+def inventory_main(argv=None, *, prog=None):
+    args = parse_inventory_args(argv, prog)
     try:
         with ExitStack() as cleanup:
             if args.saved_credentials:
@@ -1501,6 +1529,8 @@ INVENTORY_THRESHOLDS = {
 for table in ("Voltage Info", "Fan Info", "Temperature Info"):
     TABLES[table].extend(INVENTORY_THRESHOLDS)
 
+# Field names follow https://redfish.dmtf.org/schemas/v1/; alternatives
+# cover firmware that uses older schema versions or vendor spellings.
 ALIASES = {
     "State": ("Status.State",),
     "HostName": ("Hostname",),
@@ -1712,7 +1742,7 @@ SENSOR_THRESHOLDS = {
 
 
 def parse_sensor_details(text):
-    rows = table_rows(
+    rows = csv_rows(
         text,
         {
             "name": ("name", "sensor name"),
@@ -1731,7 +1761,7 @@ def parse_sensor_details(text):
     return rows
 
 
-def sensor_main(argv=None, *, prog=None):
+def parse_sensor_args(argv, prog):
     parser = argparse.ArgumentParser(
         prog=prog,
         description=(
@@ -1749,7 +1779,11 @@ def sensor_main(argv=None, *, prog=None):
         action="store_true",
         help="Use credentials saved by the Checkbox BMC credentials job",
     )
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def sensor_main(argv=None, *, prog=None):
+    args = parse_sensor_args(argv, prog)
     try:
         if not shutil.which("ipmi-sensors"):
             raise QueryError(
@@ -1800,17 +1834,21 @@ COMMANDS = {
 }
 
 
-def main(argv=None):
-    if argv is None:
-        argv = sys.argv[1:]
+def parse_command_args(argv):
     parser = argparse.ArgumentParser(
         prog="bmc_cli.py",
         description=__doc__,
         epilog="Run bmc_cli.py COMMAND --help for command-specific options.",
     )
     parser.add_argument("command", choices=COMMANDS)
-    command = parser.parse_args(argv[:1]).command
-    return COMMANDS[command](argv[1:], prog=f"{parser.prog} {command}")
+    return parser.parse_args(argv[:1])
+
+
+def main(argv=None):
+    if argv is None:
+        argv = sys.argv[1:]
+    command = parse_command_args(argv).command
+    return COMMANDS[command](argv[1:], prog=f"bmc_cli.py {command}")
 
 
 if __name__ == "__main__":

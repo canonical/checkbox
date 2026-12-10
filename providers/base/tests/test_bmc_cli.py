@@ -49,6 +49,7 @@ class BmcCommandTests(TestCase):
         self.assertEqual(run.call_args[1]["input"], "secret\n")
         self.assertEqual(run.call_args[1]["stdout"], subprocess.PIPE)
         self.assertEqual(run.call_args[1]["stderr"], subprocess.PIPE)
+        self.assertTrue(run.call_args[1]["check"])
         self.assertTrue(run.call_args[1]["universal_newlines"])
         self.assertNotIn("capture_output", run.call_args[1])
         self.assertNotIn("text", run.call_args[1])
@@ -77,12 +78,13 @@ class BmcCommandTests(TestCase):
             with self.subTest(argv=argv, status=status):
                 with patch(
                     "bmc_cli.subprocess.run",
-                    return_value=SimpleNamespace(
-                        returncode=status, stdout="", stderr=message
+                    side_effect=subprocess.CalledProcessError(
+                        status, argv, output="", stderr=message
                     ),
                 ):
-                    with self.assertRaisesRegex(QueryError, reason):
+                    with self.assertRaisesRegex(QueryError, reason) as error:
                         command(argv)
+                self.assertIn(message, str(error.exception))
         with patch(
             "bmc_cli.subprocess.run",
             side_effect=subprocess.TimeoutExpired("bmc-info", 1),
@@ -97,8 +99,8 @@ class BmcCommandTests(TestCase):
                 command(["bmc-info"])
         with patch(
             "bmc_cli.subprocess.run",
-            return_value=SimpleNamespace(
-                returncode=1, stdout="", stderr="insufficient privilege"
+            side_effect=subprocess.CalledProcessError(
+                1, ["bmc-info"], output="", stderr="insufficient privilege"
             ),
         ):
             with self.assertRaisesRegex(QueryError, "insufficient privilege"):
@@ -141,6 +143,16 @@ class BmcCommandTests(TestCase):
             self.assertEqual(events["record_count"], 0)
             self.assertEqual(request.call_count, 3)
             self.assertEqual(request.call_args_list[1][1]["timeout"], 180)
+            self.assertIn(
+                "--comma-separated-output", request.call_args_list[1][0][0]
+            )
+
+    def test_freeipmi_sensor_read_requests_csv(self):
+        output = "ID,Name,State,Reading,Units,Event\n1,CPU,Nominal,42,C,N/A\n"
+        with freeipmi_session("192.0.2.1", "operator", "secret") as session:
+            with patch("bmc_cli.command", return_value=output) as request:
+                self.assertEqual(session.sensors()[0]["name"], "CPU")
+        self.assertIn("--comma-separated-output", request.call_args[0][0])
 
 
 class BmcFingerprintTests(TestCase):
@@ -242,24 +254,29 @@ class BmcProtocolTests(TestCase):
 
     def test_sensors_require_complete_table_and_preserve_event_readings(self):
         output = (
-            "ID | Name | State | Reading | Units | Event\n"
-            "1 | Chassis Intrusion | Nominal | N/A | N/A | 0x0001\n"
+            "ID,Name,State,Reading,Units,Event\n"
+            '1,"Chassis, Intrusion",Nominal,N/A,N/A,0x0001\n'
         )
         sensors = parse_sensors(output)
         self.assertEqual(sensors[0]["reading"], "0x0001")
+        self.assertEqual(sensors[0]["name"], "Chassis, Intrusion")
         with self.assertRaisesRegex(QueryError, "Missing FreeIPMI column"):
-            parse_sensors("ID | Name\n1 | Chassis Intrusion\n")
+            parse_sensors("ID,Name\n1,Chassis Intrusion\n")
         with self.assertRaisesRegex(QueryError, "Incomplete"):
-            parse_sensors(output + "2 | missing fields\n")
+            parse_sensors(output + "2,missing fields\n")
+        with self.assertRaisesRegex(QueryError, "Incomplete"):
+            parse_sensors(
+                output + '1,"Duplicate, Intrusion",Nominal,N/A,N/A,0x0001\n'
+            )
         with self.assertRaisesRegex(QueryError, "No complete sensor list"):
-            parse_sensors("ID | Name | State | Reading | Units | Event\n")
+            parse_sensors("ID,Name,State,Reading,Units,Event\n")
 
     def test_sensor_detail_thresholds_are_named(self):
         output = (
-            "ID | Name | Type | State | Reading | Units | Event | "
-            "Lower NR | Lower C | Lower NC | Upper NC | Upper C | Upper NR\n"
-            "1 | CPU | Temperature | Nominal | 50 | C | N/A | "
-            "10 | 20 | 30 | 70 | 80 | 90\n"
+            "ID,Name,Type,State,Reading,Units,Event,"
+            "Lower NR,Lower C,Lower NC,Upper NC,Upper C,Upper NR\n"
+            "1,CPU,Temperature,Nominal,50,C,N/A,"
+            "10,20,30,70,80,90\n"
         )
         sensor = parse_sensor_details(output)[0]
         self.assertEqual(sensor["thresholds"]["upper_critical"], "80")
@@ -273,21 +290,23 @@ class BmcProtocolTests(TestCase):
             "Recent Addition Timestamp: 2020\n"
             "Recent Erase Timestamp: 2019\n"
         )
-        summary = sel_summary(state, "ID | Name\n1 | CPU\n2 | CPU\n", state)
-        self.assertEqual(summary["event_share_percent"], {"CPU": 100.0})
+        summary = sel_summary(
+            state, 'ID,Name\n1,"CPU, A"\n2,"CPU, A"\n', state
+        )
+        self.assertEqual(summary["event_share_percent"], {"CPU, A": 100.0})
         self.assertEqual(summary["free_space_percent"], 50.0)
         with self.assertRaisesRegex(QueryError, "changed"):
             sel_summary(
                 state,
-                "ID | Name\n1 | CPU\n2 | CPU\n",
+                "ID,Name\n1,CPU\n2,CPU\n",
                 state.replace("Timestamp: 2020", "Timestamp: 2021"),
             )
         with self.assertRaisesRegex(QueryError, "incomplete"):
-            sel_summary(state, "ID | Name\n1 | CPU\n", state)
+            sel_summary(state, "ID,Name\n1,CPU\n", state)
         with self.assertRaisesRegex(QueryError, "count unavailable"):
             sel_summary(
                 state.replace("Entries: 2", "Entries: unavailable"),
-                "ID | Name\n1 | CPU\n2 | CPU\n",
+                "ID,Name\n1,CPU\n2,CPU\n",
                 state.replace("Entries: 2", "Entries: unavailable"),
             )
         empty = state.replace("Entries: 2", "Entries: 0").replace(
@@ -769,10 +788,10 @@ class BmcPasswordInputTests(TestCase):
 
     def test_sensor_cli_presents_parsed_readings_without_credential_echo(self):
         readings = (
-            "ID | Name | Type | State | Reading | Units | Event | "
-            "Lower NR | Lower C | Lower NC | Upper NC | Upper C | Upper NR\n"
-            "1 | CPU | Temperature | Nominal | 50 | C | N/A | "
-            "10 | 20 | 30 | 70 | 80 | 90\n"
+            "ID,Name,Type,State,Reading,Units,Event,"
+            "Lower NR,Lower C,Lower NC,Upper NC,Upper C,Upper NR\n"
+            "1,CPU,Temperature,Nominal,50,C,N/A,"
+            "10,20,30,70,80,90\n"
         )
         output = io.StringIO()
         with ExitStack() as stack:

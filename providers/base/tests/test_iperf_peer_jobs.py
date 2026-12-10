@@ -33,10 +33,12 @@ class PeerTrafficJobTests(unittest.TestCase):
         env: "dict[str, str]",
         helper_exit: int = 0,
     ) -> "subprocess.CompletedProcess[str]":
-        # A shell function captures arguments; no network helper is executed.
-        stub = "network.py() { printf '%s\\n' \"$@\"; return %s; }\n" % (
-            "%s",
-            helper_exit,
+        # Shell functions stand in for the tools: only "testvlan" exists,
+        # and network.py prints its arguments instead of sending traffic.
+        stub = (
+            'ip() { test "$4" = testvlan; }\n'
+            "network.py() { printf '%%s\\n' \"$@\"; return %s; }\n"
+            % helper_exit
         )
         return subprocess.run(
             ["bash", "-c", stub + str(job["command"])],
@@ -92,11 +94,16 @@ class PeerTrafficJobTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(result.stdout, "")
 
-    def test_invalid_duration_or_percentage_prevents_helper_execution(
+    def test_invalid_input_prevents_helper_execution(
         self,
     ) -> None:
         for job in self.jobs:
             for name, values in (
+                ("TEST_INTERFACE_IPERF", ("nosuchif",)),
+                (
+                    "TEST_TARGET_IPERF",
+                    ("bad", "192.0.2", "192.0.2.256", "2001:db8::1"),
+                ),
                 ("IPERF_RUNTIME", ("0", "-1", "bad")),
                 ("IPERF_TCP_FAIL_THRESHOLD", ("-1", "101", "bad")),
             ):

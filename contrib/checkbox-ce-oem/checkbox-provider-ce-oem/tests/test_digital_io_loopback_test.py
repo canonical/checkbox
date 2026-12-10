@@ -44,12 +44,24 @@ class TestMain(unittest.TestCase):
     @patch.object(
         digital_io_loopback_test.DigitalIOSysFsController, "run_test"
     )
-    def test_inverted_option(self, mock_run):
+    def test_inverted_true(self, mock_run):
         with patch(
-            "sys.argv", ["prog", "-o", "349", "-i", "389", "--inverted"]
+            "sys.argv",
+            ["prog", "-o", "349", "-i", "389", "--inverted", "true"],
         ):
             digital_io_loopback_test.main()
         mock_run.assert_called_once_with("349", "389", True)
+
+    @patch.object(
+        digital_io_loopback_test.DigitalIOSysFsController, "run_test"
+    )
+    def test_inverted_false(self, mock_run):
+        with patch(
+            "sys.argv",
+            ["prog", "-o", "349", "-i", "389", "--inverted", "false"],
+        ):
+            digital_io_loopback_test.main()
+        mock_run.assert_called_once_with("349", "389", False)
 
 
 if __name__ == "__main__":

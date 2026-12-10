@@ -31,7 +31,7 @@ DIGITAL_IO_LOOPBACK_GPIO
 
 - **command:**
 ```
-resource_wrapper.sh -- resource_digital_io_loopback_mapping_gpio.sh
+resource_wrapper.sh -- resource_digital_io_loopback_mapping_gpio.py
 ```
 
 - **inverted loopback:**
@@ -39,10 +39,12 @@ The test writes 0 and 1 to the DO and expects the DI to read the same
 value. Some boards invert the loop, for example a dry-contact DO wired to
 a pulled-up DI: the DI reads 1 while the DO is open (0) and 0 while the DO
 is closed (1). Add `:inverted` to such a pair. The mapping then reports
-`INVERTED: yes`, and `ce-oem-digital-io/loopback_gpio_DO{DO}-DI{DI}` runs
-`digital_io_loopback_test.py --inverted`, which expects the DI to read the
-inverse of the DO. The sysfs `active_low` attribute is not changed. Any
-other value in the fifth field makes the mapping job fail.
+`INVERTED: true` (otherwise `INVERTED: false`), and
+`ce-oem-digital-io/loopback_gpio_DO{DO}-DI{DI}` runs
+`digital_io_loopback_test.py --inverted true`, which expects the DI to
+read the inverse of the DO. The sysfs `active_low` attribute is not
+changed. An entry without four non-empty fields, or with any other fifth
+field, makes the mapping job fail.
 
 [Back to top](#top)
 

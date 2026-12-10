@@ -151,16 +151,17 @@ def main():
     )
     parser.add_argument(
         "--inverted",
-        action="store_true",
+        choices=["true", "false"],
+        default="false",
         help=(
-            "The DI reads the inverse of the value written to the DO\n"
-            "(the DO or the DI is active-low)."
+            "true if the DI reads the inverse of the value written to the\n"
+            "DO (the DO or the DI is active-low). Default: false."
         ),
     )
     args = parser.parse_args()
 
     obj = DigitalIOSysFsController()
-    obj.run_test(args.do_pin, args.di_pin, args.inverted)
+    obj.run_test(args.do_pin, args.di_pin, args.inverted == "true")
 
 
 if __name__ == "__main__":

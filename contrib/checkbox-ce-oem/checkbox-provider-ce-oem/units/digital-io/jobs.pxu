@@ -11,7 +11,7 @@ estimated_duration: 0.02
 category_id: digital-io
 plugin: resource
 environ: DIGITAL_IO_LOOPBACK_GPIO
-command: resource_wrapper.sh -- resource_digital_io_loopback_mapping_gpio.sh
+command: resource_wrapper.sh -- resource_digital_io_loopback_mapping_gpio.py
 
 id: check_digital_io_loopback_mapping_gpio_resource
 _summary: Check digital I/O GPIO loopback resource generation
@@ -21,15 +21,14 @@ imports: from com.canonical.plainbox import manifest
 requires: manifest.has_digital_io == 'True'
 estimated_duration: 0.02
 environ: DIGITAL_IO_LOOPBACK_GPIO
-command: resource_digital_io_loopback_mapping_gpio.sh
+command: resource_digital_io_loopback_mapping_gpio.py
 
 unit: template
 template-resource: ce-oem-digital-io/loopback_mapping_gpio
 template-unit: job
-template-engine: jinja2
-_template-summary: Loopback tests for the DO-DI pin control by GPIO
-id: ce-oem-digital-io/loopback_gpio_DO{{ DO }}-DI{{ DI }}
-_summary: To test loopback between DO{{ DO }} and DI{{ DI }}
+_template-summary: Loopback tests for the DO{DO}-DI{DI} pin control by GPIO
+id: ce-oem-digital-io/loopback_gpio_DO{DO}-DI{DI}
+_summary: To test loopback between DO{DO} and DI{DI}
 plugin: shell
 user: root
 category_id: digital-io
@@ -39,9 +38,9 @@ requires: manifest.has_digital_io == 'True'
 flags: also-after-suspend
 command:
     echo "## Perform the digital I/O loopback test"
-    echo "DO{{ DO }} gpio pin is {{ DO_GPIO }}"
-    echo "DI{{ DI }} gpio pin is {{ DI_GPIO }}"
-    digital_io_loopback_test.py -o {{ DO_GPIO }} -i {{ DI_GPIO }} {% if INVERTED == "yes" %}--inverted{% endif %}
+    echo "DO{DO} gpio pin is {DO_GPIO}"
+    echo "DI{DI} gpio pin is {DI_GPIO}"
+    digital_io_loopback_test.py -o {DO_GPIO} -i {DI_GPIO} --inverted {INVERTED}
 
 
 id: ce-oem-digital-io/loopback_mapping_serial

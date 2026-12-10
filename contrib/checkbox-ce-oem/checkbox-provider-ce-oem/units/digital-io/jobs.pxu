@@ -11,7 +11,7 @@ estimated_duration: 0.02
 category_id: digital-io
 plugin: resource
 environ: DIGITAL_IO_LOOPBACK_GPIO
-command: resource_wrapper.sh -- resource_digital_io_loopback_mapping_gpio.py
+command: resource_wrapper.sh -- digital_io_loopback_test.py resource
 
 id: check_digital_io_loopback_mapping_gpio_resource
 _summary: Check digital I/O GPIO loopback resource generation
@@ -21,7 +21,7 @@ imports: from com.canonical.plainbox import manifest
 requires: manifest.has_digital_io == 'True'
 estimated_duration: 0.02
 environ: DIGITAL_IO_LOOPBACK_GPIO
-command: resource_digital_io_loopback_mapping_gpio.py
+command: digital_io_loopback_test.py resource
 
 unit: template
 template-resource: ce-oem-digital-io/loopback_mapping_gpio
@@ -40,7 +40,11 @@ command:
     echo "## Perform the digital I/O loopback test"
     echo "DO{DO} gpio pin is {DO_GPIO}"
     echo "DI{DI} gpio pin is {DI_GPIO}"
-    digital_io_loopback_test.py -o {DO_GPIO} -i {DI_GPIO} --inverted {INVERTED}
+    if [ "{INVERTED}" = "true" ]; then
+        digital_io_loopback_test.py test -o {DO_GPIO} -i {DI_GPIO} --inverted
+    else
+        digital_io_loopback_test.py test -o {DO_GPIO} -i {DI_GPIO}
+    fi
 
 
 id: ce-oem-digital-io/loopback_mapping_serial

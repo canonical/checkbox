@@ -120,6 +120,7 @@ def observe(
                 "ipmi-sensors",
                 "--output-sensor-state",
                 "--output-sensor-thresholds",
+                "--comma-separated-output",
             )
             found, unknown = assess(output)
             issues.extend(found)

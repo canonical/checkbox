@@ -11,15 +11,15 @@ from unittest.mock import patch
 from sutton_bmc_queries import assess, main, observe, summarize
 
 HEADER = (
-    "ID | Name | Type | State | Reading | Units | Event | Lower NR | "
-    "Lower C | Lower NC | Upper NC | Upper C | Upper NR\n"
+    "ID,Name,Type,State,Reading,Units,Event,Lower NR,"
+    "Lower C,Lower NC,Upper NC,Upper C,Upper NR\n"
 )
 
 
 def sensor(name, state, reading, lower="N/A", upper="N/A"):
     return (
-        f"1 | {name} | Temperature | {state} | {reading} | C | N/A | "
-        f"N/A | N/A | {lower} | {upper} | N/A | N/A\n"
+        f"1,{name},Temperature,{state},{reading},C,N/A,"
+        f"N/A,N/A,{lower},{upper},N/A,N/A\n"
     )
 
 
@@ -90,6 +90,8 @@ class SuttonBmcQueryTests(TestCase):
 
             def run(args, **kwargs):
                 calls.append((now[0], args[0]))
+                if args[0] == "ipmi-sensors":
+                    self.assertIn("--comma-separated-output", args)
                 output = (
                     HEADER
                     + sensor("CPU temp", "Nominal", "53.00", "10.00", "90.00")

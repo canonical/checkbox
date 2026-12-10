@@ -227,4 +227,14 @@ e.g. ALSA_UCM_LOOPBACK_PAIRING=Line2:Line1,Line4:Line3
 id: ce-oem-audio/alsa-ucm-loopback-tests (optional, default 10)
 ALSA_UCM_LOOPBACK_DURATION={seconds}
 e.g. ALSA_UCM_LOOPBACK_DURATION=10
+
+id: ce-oem-fpga/fpgad-load-bitstream, ce-oem-fpga/bad-input (fpgad only)
+FPGA_BITSTREAM={path of a bitstream file that fpgad can read}
+The fpgad jobs do not run when it is not set.
+e.g. FPGA_BITSTREAM=/snap/<provider-snap>/current/data/<design>/<design>.bit.bin
+
+id: ce-oem-fpga/unload-load, ce-oem-fpga/xmutil-unload-load (optional, dfx-mgr deb only)
+FPGA_PACKAGE={dfx-mgr package name}
+Default: the package in slot 0 of "dfx-mgr-client -listPackage".
+e.g. FPGA_PACKAGE=k26-starter-kits
 ```

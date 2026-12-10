@@ -2,7 +2,7 @@ import io
 import os
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
@@ -28,6 +28,47 @@ class TestFindSupplicant(unittest.TestCase):
             optee_helper._find_supplicant(),
             ("352", "@tee-supplicant --fs-parent-path /run/mnt/tee-data"),
         )
+
+
+class TestLookupOpteeVersion(unittest.TestCase):
+    @patch("optee_helper.subprocess.run")
+    def test_found_in_journal(self, mock_run):
+        mock_run.return_value = _proc(
+            stdout=b"Dec 01 kernel: optee: revision 3.19 (775f68ac)\n"
+        )
+        self.assertEqual(optee_helper._lookup_optee_version(), "3.19")
+        self.assertEqual(mock_run.call_count, 1)
+
+    @patch("optee_helper.subprocess.run")
+    def test_version_spelling(self, mock_run):
+        mock_run.return_value = _proc(stdout=b"kernel: optee: version 3.19\n")
+        self.assertEqual(optee_helper._lookup_optee_version(), "3.19")
+
+    @patch("optee_helper.subprocess.run")
+    def test_falls_back_to_dmesg(self, mock_run):
+        mock_run.side_effect = [
+            _proc(returncode=1, stdout=b"-- No entries --\n", stderr=b""),
+            _proc(stdout=b"[    7.98] optee: revision 3.19 (775f68ac)\n"),
+        ]
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(optee_helper._lookup_optee_version(), "3.19")
+        self.assertEqual(mock_run.call_args[0][0], ["dmesg"])
+        self.assertIn("return code 1", err.getvalue())
+        self.assertEqual(out.getvalue(), "")
+
+    @patch("optee_helper.subprocess.run")
+    def test_not_found_anywhere(self, mock_run):
+        mock_run.side_effect = [
+            _proc(returncode=1, stdout=b"", stderr=b""),
+            OSError("dmesg: not found"),
+        ]
+        err = io.StringIO()
+        with redirect_stderr(err), redirect_stdout(io.StringIO()) as out:
+            self.assertIsNone(optee_helper._lookup_optee_version())
+        self.assertIn("journalctl", err.getvalue())
+        self.assertIn("Cannot run 'dmesg'", err.getvalue())
+        self.assertEqual(out.getvalue(), "")
 
 
 class TestSupplicantServesTaDir(unittest.TestCase):

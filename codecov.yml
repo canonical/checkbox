@@ -29,3 +29,13 @@ flag_management:
           informational: true
         - type: project
           informational: true
+    # non-blocking status check for dpu provider in contrib area
+    - name: contrib-provider-dpu
+      paths:
+      - contrib/checkbox-dpu/checkbox-provider-dpu
+      carryforward: true
+      statuses:
+        - type: patch
+          informational: true
+        - type: project
+          informational: true

@@ -10,3 +10,6 @@ contrib/checkbox-oem @canonical/oem-swe-iot
 # Solutions QA team
 contrib/checkbox-dss-validation @canonical/solutions-qa
 .github/workflows/testflinger-contrib-dss-regression.yaml @canonical/solutions-qa
+# PE team (DPU)
+contrib/checkbox-dpu @canonical/partner-eng
+.github/workflows/tox-contrib-provider-dpu.yaml @canonical/partner-eng

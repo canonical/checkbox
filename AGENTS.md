@@ -73,6 +73,23 @@ directory (if it exists) for local context, commands, and constraints.
 - All shell scripts in `bin/` directories are checked with **ShellCheck**.
   New scripts must pass ShellCheck before merging.
 
+### Unit files (PXU / YAML)
+
+- Do not use `template-engine: jinja2` in new or modified units. Jinja2
+  blocks accurate PXU-to-YAML translation, Jinja2 conditionals in
+  `requires` hide requirements from the user and the report, and Jinja2 in
+  `command` is especially dangerous. See
+  `docs/how-to/migrate-away-jinja2.rst` for replacements:
+  - Template values: use plain `{name}` formatting instead of `{{ name }}`.
+  - `command`: use shell conditionals on Checkbox environment variables
+    (e.g. `$CHECKBOX_RUNNING_STRICT_SNAP`, or variables declared in
+    `environ`) and `#` comments instead of Jinja2 blocks.
+  - `requires`: flatten conditionals into boolean expressions such as
+    `environment.CHECKBOX_RUNNING_STRICT_SNAP != '1' or b.b == 'b'`.
+- The textual fields `purpose`, `steps` and `verification` are still
+  discouraged from using Jinja2; keep usage to the minimum needed for
+  platform-specific instructions.
+
 ### Documentation
 
 - Docs live in `docs/` and are written in **reStructuredText**.
@@ -217,6 +234,14 @@ Verify these easy-to-miss, project-specific rules when the diff touches them:
 - Submission-format changes update `submission-schema/schema.json`.
 - New hidden `manifest entry` units are coordinated with the DUT config repo.
 - New behaviour is covered by `unittest` / `doctest` / `pytest` tests.
+- **High severity**: a new or modified unit uses Jinja2
+  (`template-engine: jinja2`, `{{ ... }}` or `{% ... %}`) in any field
+  other than `purpose`, `steps` or `verification`. Flag it, cite
+  `docs/how-to/migrate-away-jinja2.rst`, and suggest the non-Jinja2
+  replacement (see "Unit files" above).
+- **Medium severity**: a new or modified unit uses Jinja2 in `purpose`,
+  `steps` or `verification`. Flag it and ask whether the Jinja2 is
+  needed or the text can be made platform-neutral.
 
 ### Do not review or comment
 

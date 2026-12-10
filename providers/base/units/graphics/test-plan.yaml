@@ -161,6 +161,10 @@ include:
       certification-status: blocker
   - suspend/resolution_after_suspend:
       certification-status: blocker
+  - after-suspend-graphics/index_vkcube_product_slug:
+      certification-status: blocker
+  - after-suspend-graphics/vulkaninfo-debug:
+      certification-status: blocker
 ---
 id: after-suspend-graphics-gpu-cert-automated
 unit: test plan

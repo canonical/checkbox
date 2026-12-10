@@ -4,6 +4,7 @@ plugin: shell
 category_id: com.canonical.plainbox::firmware
 id: firmware/fwts_{name}
 template-id: firmware/fwts_name
+flags: also-after-suspend
 estimated_duration: 1.2
 requires: executable.name == 'fwts'
 user: root
@@ -18,6 +19,7 @@ mime-type: application/x-xz
 category_id: com.canonical.plainbox::firmware
 id: firmware/fwts_{name}.log
 template-id: firmware/fwts_name.log
+flags: also-after-suspend
 estimated_duration: 1.2
 requires: executable.name == 'fwts'
 user: root
@@ -114,6 +116,7 @@ command:
   [ -f "$PLAINBOX_SESSION_SHARE/acpidump.log" ] && gzip -c "$PLAINBOX_SESSION_SHARE/acpidump.log"
 
 id: firmware/fwupdmgr_get_devices
+flags: also-after-suspend
 plugin: attachment
 mime-type: application/json
 category_id: com.canonical.plainbox::firmware

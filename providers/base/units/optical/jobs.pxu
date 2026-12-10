@@ -1,6 +1,7 @@
 plugin: shell
 category_id: com.canonical.plainbox::optical
 id: optical/detect
+flags: also-after-suspend
 requires: device.category == 'CDROM'
 estimated_duration: 1.2
 _summary: Displays discovered optical drives

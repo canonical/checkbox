@@ -653,6 +653,39 @@ class BmcPasswordInputTests(TestCase):
             stderr,
         )
 
+    def test_inventory_can_emit_structured_json_without_exposing_password(
+        self,
+    ):
+        output = io.StringIO()
+        with ExitStack() as stack:
+            stack.enter_context(
+                patch("sys.stdin", io.StringIO("192.0.2.1\nuser\nsecret\n"))
+            )
+            stack.enter_context(redirect_stdout(output))
+            stack.enter_context(redirect_stderr(io.StringIO()))
+            stack.enter_context(
+                patch("bmc_cli.shutil.which", return_value="curl")
+            )
+            stack.enter_context(patch("bmc_cli.Redfish"))
+            stack.enter_context(
+                patch(
+                    "bmc_cli.collect_inventory",
+                    return_value={
+                        "target": "192.0.2.1",
+                        "source": "Redfish",
+                        "inventory": {"System": [{"Name": "Server"}]},
+                        "diagnostics": {},
+                        "unavailable": [],
+                    },
+                )
+            )
+            self.assertEqual(inventory_main(["--password-stdin", "--json"]), 0)
+        self.assertEqual(
+            json.loads(output.getvalue())["inventory"]["System"],
+            [{"Name": "Server"}],
+        )
+        self.assertNotIn("secret", output.getvalue())
+
     def test_sensor_reads_password_from_pipe(self):
         with ExitStack() as stack:
             stack.enter_context(

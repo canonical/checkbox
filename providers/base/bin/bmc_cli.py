@@ -134,6 +134,7 @@ def parse_lan(text, target):
     def addresses(section):
         found = []
         for key, value in section.items():
+            # FreeIPMI keys: ipv6_static_address, ipv6_dynamic_address_1.
             if re.fullmatch(r"ipv6_(?:static|dynamic)_address(?:_\d+)?", key):
                 item = address(value, 6)
                 if (
@@ -145,6 +146,7 @@ def parse_lan(text, target):
 
     candidates = []
     for name in sections:
+        # FreeIPMI sections: lan_conf, lan6_conf_channel_1.
         match = re.fullmatch(r"lan6?_conf(_channel_\d+)?", name)
         if match and match[1] not in candidates:
             candidates.append(match[1])
@@ -209,7 +211,8 @@ def sel_summary(before, records, after):
             f"SEL incomplete: read {len(rows)} of {count} records"
         )
     groups = Counter(row["name"] or "Unnamed" for row in rows)
-    occupied = count * 16  # IPMI SEL records each have 16 protocol bytes.
+    # IPMI SEL records occupy 16 bytes (IPMI v2.0, SEL Record Format).
+    occupied = count * 16
     # 0xffff means the amount remaining is unspecified.
     capacity = occupied + (free_bytes or 0)
     free_known = free_bytes not in (None, 0xFFFF) and capacity > 0
@@ -240,6 +243,7 @@ def sel_summary(before, records, after):
 
 def redfish_path(path, *, allow_query=False):
     # Keep links on this Redfish origin; a prefix check would allow traversal.
+    # Accept /redfish/v1/Systems/1, not /redfish/v1/../Managers or //host.
     if not isinstance(path, str):
         raise QueryError("Unexpected Redfish resource link")
     resource, separator, query = path.partition("?")
@@ -1180,57 +1184,72 @@ def items(client, value):
         page = client.get(next_path, allow_query=True)
 
 
+def read_inventory(client, diagnostics, label, value):
+    try:
+        return items(client, value)
+    except QueryError as exc:
+        diagnostics[label] = str(exc)
+        return None
+
+
+def append_inventory(inventory, category, row):
+    if inventory[category] is None:
+        inventory[category] = []
+    inventory[category].append(row)
+
+
+def attach_inventory(inventory, category, parent, identity, data):
+    if data is not None:
+        append_inventory(
+            inventory, category, {parent: identity, "items": data}
+        )
+
+
+def collect_pcie(client, inventory, diagnostics, parent, identity, resource):
+    label = f"{parent.title()} {identity}"
+    device_link = relation(resource, "PCIeDevices")
+    devices = (
+        read_inventory(
+            client, diagnostics, f"{label} PCIE Device", device_link
+        )
+        if device_link is not None
+        else None
+    )
+    attach_inventory(inventory, "PCIE Device", parent, identity, devices)
+    direct = relation(resource, "PCIeFunctions")
+    if direct is not None:
+        data = read_inventory(
+            client, diagnostics, f"{label} PCIE Function", direct
+        )
+        attach_inventory(inventory, "PCIE Function", parent, identity, data)
+        if data is not None:
+            return
+    if devices == []:
+        attach_inventory(inventory, "PCIE Function", parent, identity, [])
+    for device in devices or []:
+        did = device.get("Id") or device.get("@odata.id")
+        data = read_inventory(
+            client,
+            diagnostics,
+            f"{label} PCIE Device {did} functions",
+            relation(device, "PCIeFunctions"),
+        )
+        if data is not None:
+            append_inventory(
+                inventory,
+                "PCIE Function",
+                {parent: identity, "device": did, "items": data},
+            )
+
+
 def collect_inventory(client):
     inventory = dict.fromkeys(CATEGORIES)
     diagnostics = {}
 
-    def read(label, value):
-        try:
-            return items(client, value)
-        except QueryError as exc:
-            diagnostics[label] = str(exc)
-            return None
-
-    def append(category, row):
-        if inventory[category] is None:
-            inventory[category] = []
-        inventory[category].append(row)
-
-    def attach(category, parent, identity, data):
-        if data is not None:
-            append(category, {parent: identity, "items": data})
-
-    def pcie(parent, identity, resource):
-        label = f"{parent.title()} {identity}"
-        device_link = relation(resource, "PCIeDevices")
-        devices = (
-            read(f"{label} PCIE Device", device_link)
-            if device_link is not None
-            else None
-        )
-        attach("PCIE Device", parent, identity, devices)
-        direct = relation(resource, "PCIeFunctions")
-        if direct is not None:
-            data = read(f"{label} PCIE Function", direct)
-            attach("PCIE Function", parent, identity, data)
-            if data is not None:
-                return
-        if devices == []:
-            attach("PCIE Function", parent, identity, [])
-        for device in devices or []:
-            did = device.get("Id") or device.get("@odata.id")
-            data = read(
-                f"{label} PCIE Device {did} functions",
-                relation(device, "PCIeFunctions"),
-            )
-            if data is not None:
-                append(
-                    "PCIE Function",
-                    {parent: identity, "device": did, "items": data},
-                )
-
     root = client.get("/redfish/v1/")
-    systems = read("Systems", root.get("Systems"))
+    systems = read_inventory(
+        client, diagnostics, "Systems", root.get("Systems")
+    )
     inventory["System"] = systems
     for system in systems or []:
         sid = system.get("Id") or system.get("@odata.id")
@@ -1238,60 +1257,90 @@ def collect_inventory(client):
             ("Processor", "Processors"),
             ("Memory Controller", "Memory"),
         ):
-            data = read(f"System {sid} {category}", relation(system, key))
-            attach(category, "system", sid, data)
+            data = read_inventory(
+                client,
+                diagnostics,
+                f"System {sid} {category}",
+                relation(system, key),
+            )
+            attach_inventory(inventory, category, "system", sid, data)
 
-        pcie("system", sid, system)
+        collect_pcie(client, inventory, diagnostics, "system", sid, system)
 
-        storage = read(f"System {sid} Storage", relation(system, "Storage"))
+        storage = read_inventory(
+            client,
+            diagnostics,
+            f"System {sid} Storage",
+            relation(system, "Storage"),
+        )
         if storage == []:
-            attach("Storage", "system", sid, storage)
+            attach_inventory(inventory, "Storage", "system", sid, storage)
         for entry in storage or []:
             eid = entry.get("Id") or entry.get("@odata.id")
             drives = relation(entry, "Drives")
             controllers = relation(entry, "Controllers")
             if controllers is None:
                 controllers = entry.get("StorageControllers")
-            append(
+            append_inventory(
+                inventory,
                 "Storage",
                 {
                     "system": sid,
                     "storage": entry,
                     "drives": (
-                        read(f"Storage {eid} drives", drives)
+                        read_inventory(
+                            client,
+                            diagnostics,
+                            f"Storage {eid} drives",
+                            drives,
+                        )
                         if drives is not None
                         else None
                     ),
                     "controllers": (
-                        read(f"Storage {eid} controllers", controllers)
+                        read_inventory(
+                            client,
+                            diagnostics,
+                            f"Storage {eid} controllers",
+                            controllers,
+                        )
                         if controllers is not None
                         else None
                     ),
                 },
             )
 
-    managers = read("Managers", root.get("Managers"))
+    managers = read_inventory(
+        client, diagnostics, "Managers", root.get("Managers")
+    )
     for manager in managers or []:
         mid = manager.get("Id") or manager.get("@odata.id")
-        append(
+        append_inventory(
+            inventory,
             "BaseBoard",
             {
                 "bmc": manager,
-                "network_interfaces": read(
+                "network_interfaces": read_inventory(
+                    client,
+                    diagnostics,
                     f"Manager {mid} network interfaces",
                     relation(manager, "EthernetInterfaces"),
                 ),
             },
         )
 
-    chassis = read("Chassis", root.get("Chassis"))
+    chassis = read_inventory(
+        client, diagnostics, "Chassis", root.get("Chassis")
+    )
     chassis_pcie_fallback = (
         inventory["PCIE Device"] is None or inventory["PCIE Function"] is None
     )
     for enclosure in chassis or []:
         cid = enclosure.get("Id") or enclosure.get("@odata.id")
         if chassis_pcie_fallback:
-            pcie("chassis", cid, enclosure)
+            collect_pcie(
+                client, inventory, diagnostics, "chassis", cid, enclosure
+            )
         for category, modern, parts in (
             (
                 "Power",
@@ -1307,27 +1356,43 @@ def collect_inventory(client):
                     "No Redfish link exposed"
                 )
             if legacy_link is not None:
-                attach(
+                attach_inventory(
+                    inventory,
                     category,
                     "chassis",
                     cid,
-                    read(f"Chassis {cid} {category}", legacy_link),
+                    read_inventory(
+                        client,
+                        diagnostics,
+                        f"Chassis {cid} {category}",
+                        legacy_link,
+                    ),
                 )
             if modern_link is not None:
-                data = read(f"Chassis {cid} {modern}", modern_link)
+                data = read_inventory(
+                    client,
+                    diagnostics,
+                    f"Chassis {cid} {modern}",
+                    modern_link,
+                )
                 if data is not None:
                     for entry in data:
                         section = {"chassis": cid, "subsystem": entry}
                         for part in parts:
                             linked = relation(entry, part)
                             if linked is not None:
-                                section[part] = read(
-                                    f"Chassis {cid} {part}", linked
+                                section[part] = read_inventory(
+                                    client,
+                                    diagnostics,
+                                    f"Chassis {cid} {part}",
+                                    linked,
                                 )
-                        append(category, section)
+                        append_inventory(inventory, category, section)
         sensors = relation(enclosure, "Sensors")
         if sensors is not None:
-            readings = read(f"Chassis {cid} sensors", sensors)
+            readings = read_inventory(
+                client, diagnostics, f"Chassis {cid} sensors", sensors
+            )
             if readings is not None:
                 thermal = [
                     r
@@ -1341,9 +1406,15 @@ def collect_inventory(client):
                     in {"Power", "Voltage", "Current", "Energy"}
                 ]
                 if thermal:
-                    append("Thermal", {"chassis": cid, "sensors": thermal})
+                    append_inventory(
+                        inventory,
+                        "Thermal",
+                        {"chassis": cid, "sensors": thermal},
+                    )
                 if power:
-                    append("Power", {"chassis": cid, "sensors": power})
+                    append_inventory(
+                        inventory, "Power", {"chassis": cid, "sensors": power}
+                    )
     return {
         "target": client.target,
         "source": "Redfish",
@@ -1369,6 +1440,9 @@ def parse_inventory_args(argv, prog):
         help="Independently verified fingerprint (hex or OpenSSL output line)",
     )
     parser.add_argument("--tls-name", help="DNS name on the BMC certificate")
+    parser.add_argument(
+        "--json", action="store_true", help="Print structured Redfish data"
+    )
     auth = parser.add_mutually_exclusive_group()
     auth.add_argument(
         "--password-stdin",
@@ -1434,7 +1508,10 @@ def inventory_main(argv=None, *, prog=None):
     except KeyboardInterrupt:
         print("\nCancelled.", file=sys.stderr)
         return 130
-    print(render_inventory(result["inventory"]))
+    if args.json:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+    else:
+        print(render_inventory(result["inventory"]))
     for section, error in result["diagnostics"].items():
         if error != "No Redfish link exposed":
             print(f"{section}: {error}", file=sys.stderr)
@@ -1529,8 +1606,12 @@ INVENTORY_THRESHOLDS = {
 for table in ("Voltage Info", "Fan Info", "Temperature Info"):
     TABLES[table].extend(INVENTORY_THRESHOLDS)
 
-# Field names follow https://redfish.dmtf.org/schemas/v1/; alternatives
-# cover firmware that uses older schema versions or vendor spellings.
+# Redfish properties (and related schemas) are defined at
+# https://redfish.dmtf.org/schemas/v1/ComputerSystem.v1_0_0.json
+# https://redfish.dmtf.org/schemas/v1/PCIeFunction.v1_0_0.json
+# https://redfish.dmtf.org/schemas/v1/Sensor.v1_0_0.json
+# Display labels come from the BMC inventory test plan; aliases map those
+# labels to schema properties and older firmware/vendor spellings.
 ALIASES = {
     "State": ("Status.State",),
     "HostName": ("Hostname",),

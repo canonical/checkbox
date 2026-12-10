@@ -16,6 +16,8 @@ bootstrap_include:
 include:
     ce-oem-optee/check-firmware-version
     ce-oem-optee/device-node
+    ce-oem-optee/check-test-list-resource
+    ce-oem-optee/check-test-list-pkcs11-resource
     ce-oem-optee/xtest-regression.*
     ce-oem-optee/xtest-benchmark.*
     ce-oem-optee/xtest-pkcs11.*

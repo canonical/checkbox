@@ -1,0 +1,10 @@
+{
+    "$schema": "exclude_jobs.schema.json",
+    "excludes": [
+        {
+            "name": "ptxgen",
+            "category": "7_libNVVM",
+            "reason": "Requires an input .ll/.bc file argument; not a self-contained test (prints usage and exits non-zero)"
+        }
+    ]
+}

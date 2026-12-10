@@ -1,0 +1,38 @@
+{
+    "$schema": "exclude_jobs.schema.json",
+    "excludes": [
+        {
+            "name": "ptxgen",
+            "category": "7_libNVVM",
+            "reason": "Requires an input .ll/.bc file argument; not a self-contained test (prints usage and exits non-zero)"
+        },
+        {
+            "name": "EGLStream_CUDA_CrossGPU",
+            "reason": "EGL/GLES rendering; needs a display server (X, Xwayland or Wayland), hangs or fails on a headless image"
+        },
+        {
+            "name": "EGLStream_CUDA_Interop",
+            "reason": "EGL/GLES rendering; needs a display server (X, Xwayland or Wayland), hangs or fails on a headless image"
+        },
+        {
+            "name": "EGLSync_CUDAEvent_Interop",
+            "reason": "EGL/GLES rendering; needs a display server (X, Xwayland or Wayland), hangs or fails on a headless image"
+        },
+        {
+            "name": "fluidsGLES",
+            "reason": "EGL/GLES rendering; needs a display server (X, Xwayland or Wayland), hangs or fails on a headless image"
+        },
+        {
+            "name": "nbody_opengles",
+            "reason": "EGL/GLES rendering; needs a display server (X, Xwayland or Wayland), hangs or fails on a headless image"
+        },
+        {
+            "name": "simpleGLES",
+            "reason": "EGL/GLES rendering; needs a display server (X, Xwayland or Wayland), hangs or fails on a headless image"
+        },
+        {
+            "name": "simpleGLES_EGLOutput",
+            "reason": "EGL/GLES rendering; needs a display server (X, Xwayland or Wayland), hangs or fails on a headless image"
+        }
+    ]
+}

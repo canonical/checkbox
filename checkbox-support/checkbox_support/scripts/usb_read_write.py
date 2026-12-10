@@ -293,23 +293,30 @@ def write_test_unit(random_file, idx=""):
         os.path.join(FOLDER_TO_MOUNT, os.path.basename(random_file.tfile.name))
         + idx
     )
-    process = subprocess.Popen(
-        [
-            "dd",
-            "if=" + random_file.tfile.name,
-            "of=" + target_file,
-            "bs=1M",
-            "oflag=sync",
-        ],
-        stderr=subprocess.STDOUT,
-        stdout=subprocess.PIPE,
-        env={"LC_NUMERIC": "C"},
-    )
-    logging.debug("Apply command: %s" % process.args)
+    dd_command = [
+        "dd",
+        f"if={random_file.tfile.name}",
+        f"of={target_file}",
+        "bs=1M",
+        "oflag=sync",
+    ]
+    logging.debug(f"Apply command: {dd_command}")
+    try:
+        dd_output = subprocess.check_output(
+            dd_command,
+            stderr=subprocess.STDOUT,
+            env={"LC_NUMERIC": "C"},
+        )
+    except subprocess.CalledProcessError as exc:
+        message = (
+            f"dd failed to write {target_file} (exit code {exc.returncode}): "
+            f"{exc.output.decode().strip()}"
+        )
+        raise SystemExit(message)
     # will get something like
     # ['2048+1 records in', '2048+1 records out',
     # '1049076 bytes (1.0 MB) copied, 0.00473357 s, 222 MB/s', '']
-    list_dd_message = process.communicate()[0].decode().split("\n")
+    list_dd_message = dd_output.decode().split("\n")
     logging.debug(list_dd_message)
 
     dd_speed = float(list_dd_message[2].split(" ")[-2])
@@ -319,14 +326,13 @@ def write_test_unit(random_file, idx=""):
         dd_speed_b = dd_speed * units_dict[units]
         dd_speed_mb = dd_speed_b / (1024**2)
     else:
-        sys.exit("Unknown units in dd output.")
+        raise SystemExit("Unknown units in dd output.")
 
     dmesg = subprocess.run(["dmesg"], stdout=subprocess.PIPE)
     # lp:1852510 - check there weren't any i/o errors sent to dmesg when the
     # test files were sync'ed to the disk
     if "I/O error" in dmesg.stdout.decode():
-        print("ERROR: I/O errors found in dmesg")
-        sys.exit(1)
+        raise SystemExit("ERROR: I/O errors found in dmesg")
     else:
         logging.debug("No I/O errors found in dmesg")
     print("PASS: WRITING TEST: %s" % target_file)

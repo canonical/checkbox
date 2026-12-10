@@ -57,6 +57,33 @@ purpose: |
 ---
 plugin: shell
 category_id: com.canonical.plainbox::stress
+id: stress/longterm-pin-platform-max
+estimated_duration: "120.0"
+user: root
+environ:
+  - STRESS_NG_PINMEM_GIB
+  - STRESS_NG_PINMEM_HEADROOM_GIB
+requires:
+  - environment.CHECKBOX_RUNNING_STRICT_SNAP != '1'
+  - executable.name == 'stress-ng'
+  - executable.name == 'strace'
+  - executable.name == 'choom'
+command: stress_ng_test.py memory --pinmem-gib "${STRESS_NG_PINMEM_GIB:?Set the platform pinning target in GiB}"
+summary: Verify long-term pinning at the platform-defined maximum
+purpose: |
+  Optional, externally provisioned test for an unconfined Checkbox runner.
+  Install stress-ng with pinmem support, strace, and util-linux with choom
+  on the test host. Host packages do not provision a strictly confined snap.
+  Set STRESS_NG_PINMEM_GIB to the platform's maximum long-term pinning
+  target in GiB. First verify a 1 MiB control with stress-ng's pinmem
+  io-uring method and strace with --kill-on-exit and io_uring_register
+  decoding. Only then verify the configured capacity; this test does not
+  discover the maximum. Run on an idle, dedicated system with recovery
+  access: failure can trigger global OOM. STRESS_NG_PINMEM_HEADROOM_GIB
+  sets the extra available memory required before starting (default 8 GiB).
+---
+plugin: shell
+category_id: com.canonical.plainbox::stress
 id: power-management/hibernate_30_cycles
 estimated_duration: "5400.00"
 depends:

@@ -17,7 +17,9 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 import unittest
+from pathlib import Path
 from subprocess import CalledProcessError, TimeoutExpired
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, mock_open, patch
 
 from argparse import Namespace
@@ -26,9 +28,149 @@ from stress_ng_test import (
     MAX_VRT_SECONDS,
     main,
     num_numa_nodes,
+    pinmem_cycle,
     stress_memory,
     swap_space_ok,
+    verify_pinmem,
 )
+
+
+class TestPinmem(unittest.TestCase):
+    @patch("stress_ng_test.run")
+    def test_cycle_checks_traced_command(self, run_mock: MagicMock) -> None:
+        def write_trace(
+            command: "list[str]", timeout: int, check: bool
+        ) -> None:
+            self.assertTrue(check)
+            self.assertGreater(timeout, 0)
+            self.assertIn("--kill-on-exit", command)
+            self.assertEqual(
+                command[command.index("--pinmem-method") + 1], "io-uring"
+            )
+            size = command[command.index("--pinmem-bytes") + 1]
+            prefix = command[command.index("-o") + 1]
+            Path(prefix + ".123").write_text(
+                "io_uring_register(5, IORING_REGISTER_BUFFERS, "
+                f"[{{iov_base=0x1000, iov_len={size}}}], 1) = 0\n"
+                "io_uring_register(5, IORING_UNREGISTER_BUFFERS, "
+                "NULL, 0) = 0\n"
+            )
+
+        run_mock.side_effect = write_trace
+        self.assertTrue(pinmem_cycle(1024**2))
+        run_mock.side_effect = CalledProcessError(1, "strace")
+        self.assertFalse(pinmem_cycle(1024**2))
+
+    def test_trace_must_prove_one_full_cycle(self) -> None:
+        register = (
+            "io_uring_register(3, IORING_REGISTER_BUFFERS, "
+            "[{iov_base=0x1000, iov_len=4096}, "
+            "{iov_base=0x2000, iov_len=4096}], 2) = 0\n"
+        )
+        release = (
+            "io_uring_register(3, IORING_UNREGISTER_BUFFERS, NULL, 0) = 0\n"
+        )
+        for traces, expected, passed in (
+            ([register + release], 8192, True),
+            (["+++ killed by SIGKILL +++"], 8192, False),
+            (
+                [register.replace("= 0\n", "= -1 ENOMEM\n") + release],
+                8192,
+                False,
+            ),
+            ([register + register + release], 8192, False),
+            ([register + release], 16384, False),
+            ([register, release], 8192, False),
+            ([register + release.replace("(3,", "(4,")], 8192, False),
+            ([register.replace("], 2)", "], 3)") + release], 8192, False),
+            ([register.replace("}], 2", "}, ...], 2") + release], 8192, False),
+            (
+                [
+                    register.replace("iov_base=0x2000", "iov_len=4096")
+                    + release
+                ],
+                12288,
+                False,
+            ),
+            ([register.replace("}], 2", "}, 2") + release], 8192, False),
+            ([register + release.replace("= 0", "= -1 EINVAL")], 8192, False),
+            ([(register + release) * 2], 8192, False),
+        ):
+            with self.subTest(traces=traces, expected=expected):
+                with TemporaryDirectory() as directory:
+                    for index, text in enumerate(traces):
+                        Path(directory, f"register.{index}").write_text(text)
+                    self.assertEqual(
+                        verify_pinmem(Path(directory), expected), passed
+                    )
+
+    @patch.dict("os.environ", {}, clear=True)
+    @patch("stress_ng_test.psutil.virtual_memory")
+    @patch("stress_ng_test.resource.setrlimit", side_effect=ValueError)
+    @patch("stress_ng_test.pinmem_cycle")
+    def test_denied_memlock_prevents_workload(
+        self, cycle: MagicMock, limit: MagicMock, memory: MagicMock
+    ) -> None:
+        memory.return_value.available = 10 * 1024**3
+        self.assertNotEqual(stress_memory(Namespace(pinmem_gib=1)), 0)
+        limit.assert_called_once()
+        cycle.assert_not_called()
+
+    @patch.dict("os.environ", {}, clear=True)
+    @patch("stress_ng_test.psutil.virtual_memory")
+    @patch("stress_ng_test.resource.setrlimit")
+    @patch("stress_ng_test.pinmem_cycle")
+    def test_pinmem_mode(
+        self,
+        cycle_mock: MagicMock,
+        limit_mock: MagicMock,
+        memory_mock: MagicMock,
+    ) -> None:
+        memory_mock.return_value.available = 10 * 1024**3
+        for gib in (0, -1, 3):
+            self.assertNotEqual(stress_memory(Namespace(pinmem_gib=gib)), 0)
+        cycle_mock.assert_not_called()
+        cycle_mock.return_value = False
+        self.assertNotEqual(stress_memory(Namespace(pinmem_gib=2)), 0)
+        cycle_mock.assert_called_once_with(1024**2)
+        limit_mock.assert_called_once()
+        for target_ok in (False, True):
+            cycle_mock.reset_mock()
+            cycle_mock.side_effect = [True, target_ok]
+            self.assertEqual(
+                stress_memory(Namespace(pinmem_gib=2)), int(not target_ok)
+            )
+            self.assertEqual(
+                [args[0][0] for args in cycle_mock.call_args_list],
+                [1024**2, 2 * 1024**3],
+            )
+
+    @patch("stress_ng_test.psutil.virtual_memory")
+    @patch("stress_ng_test.resource.setrlimit")
+    @patch("stress_ng_test.pinmem_cycle", return_value=True)
+    def test_platform_headroom(
+        self, cycle: MagicMock, limit: MagicMock, memory: MagicMock
+    ) -> None:
+        memory.return_value.available = 5 * 1024**3
+        for value, allowed in (
+            ("2", True),
+            ("3", False),
+            ("0", True),
+            ("-1", False),
+            ("", False),
+            ("invalid", False),
+        ):
+            with self.subTest(value=value), patch.dict(
+                "os.environ", {"STRESS_NG_PINMEM_HEADROOM_GIB": value}
+            ):
+                cycle.reset_mock()
+                self.assertEqual(
+                    stress_memory(Namespace(pinmem_gib=3)), int(not allowed)
+                )
+                if allowed:
+                    cycle.assert_called_with(3 * 1024**3)
+                else:
+                    cycle.assert_not_called()
 
 
 class TestMemoryFunctions(unittest.TestCase):
@@ -83,6 +225,7 @@ class TestStressMemoryRuntime(unittest.TestCase):
         virtual_memory_mock.return_value.total = mem_gib * 1024**3
         stress_ng_mock.return_value.run.return_value = 0
         args = Namespace(
+            pinmem_gib=None,
             base_time=300,
             time_per_gig=10,
             swap_size=0,

@@ -32,10 +32,13 @@ from subprocess import (
     TimeoutExpired,
 )
 import os
+from pathlib import Path
+import resource
 import shlex
 import shutil
 import stat
 import sys
+from tempfile import TemporaryDirectory
 import time
 import uuid
 import psutil
@@ -239,8 +242,154 @@ def swap_space_ok(swap_size):
     return swap.total >= min_swap_space
 
 
+def registered_bytes(arguments: str) -> int:
+    """Sum a complete strace iovec array with its trailing vector count."""
+    vectors, _, count = arguments.rpartition(", ")
+    if not (vectors.startswith("[{") and vectors.endswith("}]")):
+        raise ValueError("incomplete iovec array")
+    entries = vectors[2:-2].split("}, {")
+    if not count.isdecimal() or len(entries) != int(count):
+        raise ValueError("iovec count mismatch")
+    total = 0
+    for entry in entries:
+        base, _, length = entry.partition(", iov_len=")
+        field, _, address = base.partition("=0x")
+        if not (
+            field == "iov_base"
+            and address
+            and all(char in "0123456789abcdefABCDEF" for char in address)
+            and length.isdecimal()
+        ):
+            raise ValueError("invalid iovec")
+        total += int(length)
+    return total
+
+
+def verify_pinmem(directory: Path, expected: int) -> bool:
+    """Parse strace's decoded syscalls; stress-ng can exit 0 after worker OOM.
+
+    The stressor can also reduce the allocation, so an operation count does
+    not prove the requested capacity. Use the kernel-facing vector lengths.
+    """
+    cycles = 0
+    for trace in directory.glob("register.*"):
+        ring = None
+        for line in trace.read_text().splitlines():
+            if not any(
+                op in line
+                for op in (
+                    "IORING_REGISTER_BUFFERS",
+                    "IORING_UNREGISTER_BUFFERS",
+                )
+            ):
+                continue
+            excerpt = (
+                line if len(line) <= 240 else line[:160] + " ... " + line[-75:]
+            )
+            call, _, result = line.rpartition("=")
+            name, _, args = call.rstrip().partition("(")
+            if (
+                name != "io_uring_register"
+                or not args.endswith(")")
+                or result.strip() != "0"
+            ):
+                print(f"{trace.name}: incomplete or failed syscall: {excerpt}")
+                return False
+            fd, _, rest = args[:-1].partition(", ")
+            operation, _, arguments = rest.partition(", ")
+            if (
+                operation == "IORING_REGISTER_BUFFERS"
+                and fd.isdecimal()
+                and ring is None
+            ):
+                try:
+                    actual = registered_bytes(arguments)
+                except ValueError as exc:
+                    print(f"{trace.name}: {exc}: {excerpt}")
+                    return False
+                print(f"Registered {actual} bytes; expected {expected}")
+                if actual != expected:
+                    return False
+                ring = fd
+            elif (
+                operation == "IORING_UNREGISTER_BUFFERS"
+                and fd == ring
+                and arguments == "NULL, 0"
+            ):
+                ring = None
+                cycles += 1
+            else:
+                print(f"{trace.name}: unexpected pin operation: {excerpt}")
+                return False
+        if ring is not None:
+            print(f"{trace.name}: ring {ring} was not released")
+            return False
+    if cycles != 1:
+        print(f"Expected one decoded pin cycle, found {cycles}")
+        for trace in directory.glob("register.*"):
+            for line in trace.read_text().splitlines()[-2:]:
+                print(f"{trace.name}: {line[:240]}")
+    return cycles == 1
+
+
+def pinmem_cycle(expected: int) -> bool:
+    """Require a full registration and release, not just a successful exit."""
+    with TemporaryDirectory() as directory:
+        command = (
+            "strace --kill-on-exit -ff -v -s 0 -e trace=io_uring_register"
+            f" -o {shlex.quote(directory + '/register')}"
+            " choom -n 1000 -- stress-ng --pinmem 1"
+            f" --pinmem-method io-uring --pinmem-bytes {expected}"
+            " --pinmem-cycle --pinmem-ops 1 --oom-no-child"
+            " --no-oom-adjust --timeout 90"
+        )
+        try:
+            run(shlex.split(command), timeout=120, check=True)
+        except (OSError, CalledProcessError, TimeoutExpired) as exc:
+            print(f"Cannot complete {expected}-byte pin cycle: {exc}")
+            return False
+        return verify_pinmem(Path(directory), expected)
+
+
+def stress_pinmem(gib: int) -> int:
+    """Exercise a fixed long-term pin capacity without running other loads."""
+    print(f"Platform long-term pinning target: {gib} GiB", flush=True)
+    if gib <= 0:
+        print("Pin size must be a positive number of GiB")
+        return 1
+    try:
+        headroom = int(os.environ.get("STRESS_NG_PINMEM_HEADROOM_GIB", "8"))
+        if headroom < 0:
+            raise ValueError
+    except ValueError:
+        print("STRESS_NG_PINMEM_HEADROOM_GIB must be a non-negative integer")
+        return 1
+    required = gib + headroom
+    print(f"Required headroom: {headroom} GiB; need {required} GiB available")
+    if psutil.virtual_memory().available < required * 1024**3:
+        print("Insufficient available memory; target not tested")
+        return 1
+    try:
+        unlimited = resource.RLIM_INFINITY
+        resource.setrlimit(resource.RLIMIT_MEMLOCK, (unlimited, unlimited))
+    except (OSError, ValueError) as exc:
+        print(f"Cannot raise the memlock limit: {exc}; target not tested")
+        return 1
+    print("Checking pinmem tooling and io_uring with a 1 MiB pin", flush=True)
+    if not pinmem_cycle(1024**2):
+        print("1 MiB control failed; platform target not tested")
+        return 1
+    if not pinmem_cycle(gib * 1024**3):
+        print(f"Could not verify registration and release of {gib} GiB")
+        return 1
+    return 0
+
+
 def stress_memory(args):
     """Run stress-ng tests on memory."""
+
+    if args.pinmem_gib is not None:
+        return stress_pinmem(args.pinmem_gib)
 
     retval = 0
     if not swap_space_ok(args.swap_size):
@@ -442,6 +591,11 @@ def main():
     )
 
     # Memory parameters
+    memory_parser.add_argument(
+        "--pinmem-gib",
+        type=int,
+        help="Run only the io_uring pinmem test, pinning this many GiB",
+    )
     memory_parser.add_argument(
         "-b",
         "--base-time",

@@ -176,7 +176,7 @@ jobs:
           envsubst '$QUEUE $PROVISION_DATA $CHECKBOX_TRACK' < canary.yaml > job.yaml
       - name: Run the canary
         id: canary
-        uses: canonical/testflinger/.github/actions/submit@545ed69f17a5e639a2299e325f5fb199ca9f98af
+        uses: canonical/testflinger/.github/actions/submit@257ef71c8042a41925d7185d46fc3171ea2112f5
         with:
           poll: true
           job-path: tools/lab_dispatch/job.yaml

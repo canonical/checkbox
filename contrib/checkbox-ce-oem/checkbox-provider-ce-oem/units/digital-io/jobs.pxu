@@ -40,7 +40,8 @@ command:
     echo "## Perform the digital I/O loopback test"
     echo "DO{DO} gpio pin is {DO_GPIO}"
     echo "DI{DI} gpio pin is {DI_GPIO}"
-    if [ "{INVERTED}" = "true" ]; then
+    inverted="{INVERTED}"
+    if [ "$inverted" = "true" ]; then
         digital_io_loopback_test.py test -o {DO_GPIO} -i {DI_GPIO} --inverted
     else
         digital_io_loopback_test.py test -o {DO_GPIO} -i {DI_GPIO}

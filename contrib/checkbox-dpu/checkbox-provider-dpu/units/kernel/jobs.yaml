@@ -3,9 +3,9 @@
 id: kernel/running-release
 summary: Verify the running kernel matches the expected release
 purpose: |
-  Compare the running kernel release with DPU_EXPECTED_KERNEL supplied by
-  the caller. Missing or invalid input fails the check. This read-only assertion
-  does not establish package identity, boot integrity or image qualification.
+  This test checks that the running kernel matches DPU_EXPECTED_KERNEL
+  by comparing it with uname -r. Before the test, set DPU_EXPECTED_KERNEL
+  to the kernel the image should boot, otherwise the test fails.
 plugin: shell
 estimated_duration: 1
 environ:

@@ -1,7 +1,7 @@
 # Copyright 2026 Canonical Ltd.
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Behavioural tests for explicit kernel expectations and failure reporting."""
+"""Tests for dpu_kernel.py."""
 
 import contextlib
 import importlib.util
@@ -34,9 +34,7 @@ class KernelExpectationTests(unittest.TestCase):
                         status = dpu_kernel.main()
         return status, output.getvalue()
 
-    def test_exact_release_passes_and_records_expectation_and_observation(
-        self,
-    ):
+    def test_matching_release_passes(self):
         status, output = self.run_check("test-kernel-dpu")
         self.assertEqual(status, 0)
         self.assertIn("Expected kernel: test-kernel-dpu", output)

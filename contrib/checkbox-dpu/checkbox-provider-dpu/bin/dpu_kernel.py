@@ -2,7 +2,7 @@
 # Copyright 2026 Canonical Ltd.
 # SPDX-License-Identifier: GPL-3.0-only
 
-"""Assert the running kernel release against an explicit expectation."""
+"""Verify the running kernel release against DPU_EXPECTED_KERNEL."""
 
 import os
 import platform
@@ -10,7 +10,7 @@ import sys
 
 
 def main():
-    """Fail on missing/invalid input or a different running release."""
+    """Return 0 if the kernel matches, 1 if not, 2 for bad input."""
     expected = os.environ.get("DPU_EXPECTED_KERNEL", "")
     if not expected or any(char.isspace() for char in expected):
         print(

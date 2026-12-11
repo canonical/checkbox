@@ -23,6 +23,19 @@ import warnings
 from collections import Counter
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
+from typing import (
+    Any,
+    Callable,
+    Dict,
+    Iterator,
+    List,
+    Optional,
+    Sequence,
+    Tuple,
+)
+
+
+Record = Dict[str, Any]
 
 
 class QueryError(Exception):
@@ -38,13 +51,13 @@ NETWORK = (
 )
 
 
-def present(value):
+def present(value: Optional[str]) -> Optional[str]:
     if not value or value.strip().lower() in {"na", "n/a", "unknown", "-"}:
         return None
     return value.strip()
 
 
-def keys(text):
+def keys(text: str) -> Dict[str, str]:
     return {
         key.strip().lower(): value.strip()
         for line in text.splitlines()
@@ -53,10 +66,13 @@ def keys(text):
     }
 
 
-def csv_rows(text, columns):
+def csv_rows(
+    text: str, columns: Dict[str, Tuple[str, ...]]
+) -> List[Dict[str, Optional[str]]]:
     header = None
     seen = set()
     result = []
+    width = 0
     try:
         for raw in csv.reader(io.StringIO(text), strict=True):
             if not raw:
@@ -92,7 +108,7 @@ def csv_rows(text, columns):
     return result
 
 
-def parse_sensors(text):
+def parse_sensors(text: str) -> List[Dict[str, Optional[str]]]:
     rows = csv_rows(
         text,
         {
@@ -117,7 +133,7 @@ def parse_sensors(text):
     return rows
 
 
-def parse_lan(text, target):
+def parse_lan(text: str, target: str) -> Record:
     sections = {}
     section = None
     for line in text.splitlines():
@@ -131,7 +147,7 @@ def parse_lan(text, target):
         elif section is not None and len(tokens) == 2:
             section[tokens[0].lower()] = tokens[1]
 
-    def addresses(section):
+    def addresses(section: Dict[str, str]) -> List[str]:
         found = []
         for key, value in section.items():
             # FreeIPMI keys: ipv6_static_address, ipv6_dynamic_address_1.
@@ -148,8 +164,10 @@ def parse_lan(text, target):
     for name in sections:
         # FreeIPMI sections: lan_conf, lan6_conf_channel_1.
         match = re.fullmatch(r"lan6?_conf(_channel_\d+)?", name)
-        if match and match[1] not in candidates:
-            candidates.append(match[1])
+        if match:
+            suffix = match[1] or ""
+            if suffix not in candidates:
+                candidates.append(suffix)
     matched = []
     for suffix in candidates:
         v4 = sections.get("lan_conf" + (suffix or ""), {})
@@ -161,7 +179,7 @@ def parse_lan(text, target):
             matched.append(
                 dict(
                     mac_address=present(v4.get("mac_address")),
-                    ipv4_mode={"Use_DHCP": "DHCP"}.get(origin, origin),
+                    ipv4_mode={"Use_DHCP": "DHCP"}.get(origin or "", origin),
                     ipv4_address=ip4,
                     ipv6_mode=None,
                     ipv6_address=ips6 or None,
@@ -174,7 +192,9 @@ def parse_lan(text, target):
     return matched[0]
 
 
-def address(text, version):
+def address(text: Optional[str], version: int) -> Optional[str]:
+    if text is None:
+        return None
     try:
         addr = ipaddress.ip_address(text)
     except ValueError:
@@ -182,7 +202,7 @@ def address(text, version):
     return str(addr) if addr.version == version else None
 
 
-def sel_summary(before, records, after):
+def sel_summary(before: str, records: str, after: str) -> Record:
     fields = keys(before)
     names = (
         "number of log entries",
@@ -224,7 +244,9 @@ def sel_summary(before, records, after):
         },
         "free_bytes": free_bytes if free_bytes != 0xFFFF else None,
         "free_space_percent": (
-            round(100 * free_bytes / capacity, 2) if free_known else None
+            round(100 * (free_bytes or 0) / capacity, 2)
+            if free_known
+            else None
         ),
         "dashboard_share_percent": (
             {
@@ -241,7 +263,7 @@ def sel_summary(before, records, after):
     }
 
 
-def redfish_path(path, *, allow_query=False):
+def redfish_path(path: object, *, allow_query: bool = False) -> str:
     # Keep links on this Redfish origin; a prefix check would allow traversal.
     # Accept /redfish/v1/Systems/1, not /redfish/v1/../Managers or //host.
     if not isinstance(path, str):
@@ -262,7 +284,13 @@ def redfish_path(path, *, allow_query=False):
     return path
 
 
-def command(argv, *, secret=None, fds=(), timeout=60):
+def command(
+    argv: Sequence[str],
+    *,
+    secret: Optional[str] = None,
+    fds: Sequence[int] = (),
+    timeout: int = 60,
+) -> str:
     try:
         result = subprocess.run(
             argv,
@@ -303,12 +331,12 @@ def command(argv, *, secret=None, fds=(), timeout=60):
 
 
 class FreeIPMI:
-    def __init__(self, fd, target, cache):
+    def __init__(self, fd: int, target: str, cache: str) -> None:
         self.fd = fd
         self.target = target
         self.cache = cache
 
-    def read(self, tool, *options, timeout=60):
+    def read(self, tool: str, *options: str, timeout: int = 60) -> str:
         target = f"[{self.target}]" if ":" in self.target else self.target
         return command(
             [
@@ -323,7 +351,7 @@ class FreeIPMI:
             timeout=timeout,
         )
 
-    def network_section(self, section):
+    def network_section(self, section: str) -> str:
         return self.read(
             "ipmi-config",
             "--checkout",
@@ -331,7 +359,7 @@ class FreeIPMI:
             f"--section={section}",
         )
 
-    def sensor_output(self, *options):
+    def sensor_output(self, *options: str) -> str:
         return self.read(
             "ipmi-sensors",
             f"--sdr-cache-directory={self.cache}",
@@ -341,10 +369,10 @@ class FreeIPMI:
             *options,
         )
 
-    def sensors(self):
+    def sensors(self) -> List[Dict[str, Optional[str]]]:
         return parse_sensors(self.sensor_output("--output-event-bitmask"))
 
-    def events(self):
+    def events(self) -> Record:
         before = self.read("ipmi-sel", "--info")
         entries = self.read(
             "ipmi-sel",
@@ -357,7 +385,7 @@ class FreeIPMI:
         return sel_summary(before, entries, after)
 
 
-def valid_ipmi_credentials(user, password):
+def valid_ipmi_credentials(user: str, password: str) -> bool:
     return (
         len(user) <= 16
         and len(password) <= 20
@@ -370,7 +398,9 @@ def valid_ipmi_credentials(user, password):
 
 
 @contextmanager
-def freeipmi_session(target, user, password):
+def freeipmi_session(
+    target: str, user: str, password: str
+) -> Iterator[FreeIPMI]:
     if not valid_ipmi_credentials(user, password):
         raise QueryError(
             "Credentials use unsupported FreeIPMI config characters "
@@ -388,7 +418,7 @@ def freeipmi_session(target, user, password):
             yield FreeIPMI(config.fileno(), target, cache)
 
 
-def curl_config(user, password):
+def curl_config(user: str, password: str) -> str:
     if ":" in user or any(
         ord(char) < 32 or ord(char) == 127 for char in user + password
     ):
@@ -399,7 +429,7 @@ def curl_config(user, password):
     return f'user = "{value}"\n'
 
 
-def validate_tls_name(name):
+def validate_tls_name(name: str) -> str:
     if len(name) > 253 or not all(
         re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label, re.I)
         for label in name.split(".")
@@ -408,7 +438,7 @@ def validate_tls_name(name):
     return name
 
 
-def peer_certificate(target, tls_name):
+def peer_certificate(target: str, tls_name: Optional[str]) -> bytes:
     # This connection only retrieves the public certificate, never credentials.
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
@@ -418,12 +448,15 @@ def peer_certificate(target, tls_name):
             with context.wrap_socket(
                 conn, server_hostname=tls_name or target
             ) as tls:
-                return tls.getpeercert(binary_form=True)
+                certificate = tls.getpeercert(binary_form=True)
+                if certificate is None:
+                    raise QueryError("BMC returned no TLS certificate")
+                return certificate
     except OSError as exc:
         raise QueryError(f"Unable to read BMC TLS certificate: {exc}") from exc
 
 
-def normalize_fingerprint(fingerprint):
+def normalize_fingerprint(fingerprint: str) -> str:
     match = re.fullmatch(
         r"(?:sha256[ \t]+fingerprint[ \t]*=[ \t]*)?"
         r"([0-9a-f]{64}|(?:[0-9a-f]{2}:){31}[0-9a-f]{2})",
@@ -437,7 +470,9 @@ def normalize_fingerprint(fingerprint):
     return match[1].replace(":", "").lower()
 
 
-def verified_pem(target, tls_name, fingerprint):
+def verified_pem(
+    target: str, tls_name: Optional[str], fingerprint: str
+) -> str:
     expected = normalize_fingerprint(fingerprint)
     der = peer_certificate(target, tls_name)
     actual = hashlib.sha256(der).hexdigest()
@@ -448,7 +483,12 @@ def verified_pem(target, tls_name, fingerprint):
     return ssl.DER_cert_to_PEM_cert(der)
 
 
-def certificate_file(cleanup, target, tls_name, fingerprint):
+def certificate_file(
+    cleanup: ExitStack,
+    target: str,
+    tls_name: Optional[str],
+    fingerprint: str,
+) -> str:
     pem = verified_pem(target, tls_name, fingerprint)
     directory = cleanup.enter_context(
         tempfile.TemporaryDirectory(prefix="bmc-cert-")
@@ -458,7 +498,7 @@ def certificate_file(cleanup, target, tls_name, fingerprint):
     return str(path)
 
 
-def read_password(from_stdin):
+def read_password(from_stdin: bool) -> str:
     if from_stdin:
         print(
             "Password (input may be echoed):",
@@ -474,7 +514,7 @@ def read_password(from_stdin):
 CREDENTIAL_LIFETIME = 2 * 60 * 60
 
 
-def credential_cache_path():
+def credential_cache_path() -> Path:
     # Checkbox session-share is persistent and created with permissive modes.
     runtime = os.environ.get("XDG_RUNTIME_DIR")
     session = os.environ.get("PLAINBOX_SESSION_SHARE")
@@ -494,14 +534,16 @@ def credential_cache_path():
     return Path(runtime) / f"checkbox-bmc-{name}.json"
 
 
-def clear_credentials():
+def clear_credentials() -> None:
     try:
         credential_cache_path().unlink()
     except FileNotFoundError:
         pass
 
 
-def save_credentials(target, user, password, fingerprint):
+def save_credentials(
+    target: str, user: str, password: str, fingerprint: str
+) -> None:
     path = credential_cache_path()
     data = json.dumps(
         {
@@ -526,7 +568,7 @@ def save_credentials(target, user, password, fingerprint):
             os.unlink(temporary)
 
 
-def load_credentials():
+def load_credentials() -> Tuple[str, str, str, str]:
     path = credential_cache_path()
     try:
         with os.fdopen(
@@ -579,7 +621,9 @@ def load_credentials():
     )
 
 
-def parse_credentials_args(argv, prog):
+def parse_credentials_args(
+    argv: Optional[Sequence[str]], prog: Optional[str]
+) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog=prog,
         description="Save BMC credentials for this Checkbox session.",
@@ -591,7 +635,9 @@ def parse_credentials_args(argv, prog):
     return parser.parse_args(argv)
 
 
-def credentials_main(argv=None, *, prog=None):
+def credentials_main(
+    argv: Optional[Sequence[str]] = None, *, prog: Optional[str] = None
+) -> int:
     args = parse_credentials_args(argv, prog)
     try:
         clear_credentials()
@@ -634,7 +680,14 @@ def credentials_main(argv=None, *, prog=None):
 
 
 class Redfish:
-    def __init__(self, target, user, password, ca_file, tls_name=None):
+    def __init__(
+        self,
+        target: str,
+        user: str,
+        password: str,
+        ca_file: Optional[str],
+        tls_name: Optional[str] = None,
+    ) -> None:
         self.target = target
         self.tls_name = validate_tls_name(tls_name) if tls_name else None
         self.address = f"[{target}]" if ":" in target else target
@@ -642,7 +695,7 @@ class Redfish:
         self.credentials = curl_config(user, password)
         self.ca_file = ca_file
 
-    def get(self, path, *, allow_query=False):
+    def get(self, path: str, *, allow_query: bool = False) -> Record:
         argv = [
             "curl",
             "--disable",
@@ -681,7 +734,7 @@ class Redfish:
             raise QueryError("Unexpected Redfish response")
         return data
 
-    def members(self, path):
+    def members(self, path: str) -> List[Record]:
         collection = self.get(path)
         members = collection.get("Members")
         if (
@@ -694,7 +747,7 @@ class Redfish:
             )
         return [self.get(link(member)) for member in members]
 
-    def manager(self):
+    def manager(self) -> Record:
         managers = self.members("/redfish/v1/Managers")
         controllers = [m for m in managers if m.get("ManagerType") == "BMC"]
         if len(controllers) == 1:
@@ -703,7 +756,7 @@ class Redfish:
             return managers[0]
         raise QueryError("Cannot identify a unique Redfish BMC manager")
 
-    def network(self, manager):
+    def network(self, manager: Record) -> Record:
         interfaces = self.members(link(manager.get("EthernetInterfaces")))
         matches = []
         for nic in interfaces:
@@ -732,7 +785,7 @@ class Redfish:
                         ipv6_mode={
                             "Stateful": "DHCPv6 (Stateful)",
                             "Stateless": "DHCPv6 (Stateless)",
-                        }.get(dhcp6)
+                        }.get(dhcp6 if isinstance(dhcp6, str) else "")
                         or ipv6_mode(v6),
                         ipv6_address=v6_addresses or None,
                     )
@@ -744,13 +797,13 @@ class Redfish:
         return matches[0]
 
 
-def link(resource):
+def link(resource: object) -> str:
     if not isinstance(resource, dict):
         raise QueryError("Redfish resource link missing")
     return redfish_path(resource.get("@odata.id"))
 
 
-def ipv6_mode(rows):
+def ipv6_mode(rows: List[Record]) -> Optional[str]:
     origins = set()
     for row in rows:
         value = address(row.get("Address"), 6)
@@ -764,9 +817,15 @@ def ipv6_mode(rows):
 
 
 def collect(
-    target, user, password, ca_file=None, ipmi_only=False, *, tls_name=None
-):
-    result = {
+    target: str,
+    user: str,
+    password: str,
+    ca_file: Optional[str] = None,
+    ipmi_only: bool = False,
+    *,
+    tls_name: Optional[str] = None,
+) -> Record:
+    result: Dict[str, Any] = {
         "target": target,
         "firmware": {"version": None, "build_time": None},
         "network": dict.fromkeys(NETWORK),
@@ -776,14 +835,14 @@ def collect(
         "diagnostics": {},
     }
 
-    def query(label, call):
+    def query(label: str, call: Callable[[], Any]) -> Any:
         try:
             return call()
         except QueryError as exc:
             result["diagnostics"][label] = str(exc)
             return None
 
-    def update(section, readings, source):
+    def update(section: str, readings: Record, source: str) -> None:
         for name, value in readings.items():
             if value is not None and result[section][name] is None:
                 result[section][name] = value
@@ -868,7 +927,9 @@ def collect(
                 },
                 "Redfish Manager",
             )
-            if any(value is None for value in result["network"].values()):
+            if redfish is not None and any(
+                value is None for value in result["network"].values()
+            ):
                 update(
                     "network",
                     query(
@@ -897,7 +958,7 @@ def collect(
     return result
 
 
-def display_text(value):
+def display_text(value: object) -> str:
     if not isinstance(value, (str, int, float)):
         return ""
     return "".join(
@@ -905,7 +966,7 @@ def display_text(value):
     ).strip()
 
 
-def render_dashboard(result):
+def render_dashboard(result: Record) -> str:
     lines = ["Dashboard"]
     missing = "Information Not Available"
     for title, section, fields in (
@@ -974,7 +1035,9 @@ def render_dashboard(result):
     return "\n".join(lines)
 
 
-def parse_dashboard_args(argv, prog):
+def parse_dashboard_args(
+    argv: Optional[Sequence[str]], prog: Optional[str]
+) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog=prog,
         description=(
@@ -1029,14 +1092,19 @@ def parse_dashboard_args(argv, prog):
     return args
 
 
-def dashboard_main(argv=None, *, prog=None):
+def dashboard_main(
+    argv: Optional[Sequence[str]] = None, *, prog: Optional[str] = None
+) -> int:
     args = parse_dashboard_args(argv, prog)
     try:
         if args.tls_name:
             validate_tls_name(args.tls_name)
         with ExitStack() as cleanup:
-            if args.saved_credentials:
-                target, user, password, fingerprint = load_credentials()
+            credentials = (
+                load_credentials() if args.saved_credentials else None
+            )
+            if credentials is not None:
+                target = credentials[0]
             else:
                 print("BMC IP:", file=sys.stderr, flush=True)
                 target = str(ipaddress.ip_address(input().strip()))
@@ -1052,18 +1120,20 @@ def dashboard_main(argv=None, *, prog=None):
                 print(f"sha256 Fingerprint={fingerprint}")
                 return 0
             ca_file = args.ca_file
-            if args.saved_credentials:
+            if credentials is not None:
                 ca_file = certificate_file(
-                    cleanup, target, args.tls_name, fingerprint
+                    cleanup, target, args.tls_name, credentials[3]
                 )
             elif args.certificate_sha256:
                 ca_file = certificate_file(
                     cleanup, target, args.tls_name, args.certificate_sha256
                 )
-            if not args.saved_credentials:
+            if credentials is None:
                 print("Username:", file=sys.stderr, flush=True)
                 user = input().strip()
                 password = read_password(args.password_stdin)
+            else:
+                user, password = credentials[1:3]
             if not user or not password:
                 raise ValueError("username and password must not be empty")
             result = collect(
@@ -1122,17 +1192,17 @@ CATEGORIES = (
 )
 
 
-def relation(resource, name):
+def relation(resource: Record, name: str) -> Any:
     if name in resource:
         return resource[name]
     return (resource.get("Links") or {}).get(name)
 
 
-def items(client, value):
+def items(client: Redfish, value: Any) -> List[Record]:
     if value is None:
         raise QueryError("No Redfish link exposed")
 
-    def fetch(row):
+    def fetch(row: object) -> Record:
         if not isinstance(row, dict):
             raise QueryError("Unexpected Redfish inventory record")
         if set(row) <= {"@odata.id", "@odata.type", "@odata.etag"}:
@@ -1184,7 +1254,9 @@ def items(client, value):
         page = client.get(next_path, allow_query=True)
 
 
-def read_inventory(client, diagnostics, label, value):
+def read_inventory(
+    client: Redfish, diagnostics: Dict[str, str], label: str, value: Any
+) -> Optional[List[Record]]:
     try:
         return items(client, value)
     except QueryError as exc:
@@ -1192,20 +1264,33 @@ def read_inventory(client, diagnostics, label, value):
         return None
 
 
-def append_inventory(inventory, category, row):
+def append_inventory(inventory: Record, category: str, row: Record) -> None:
     if inventory[category] is None:
         inventory[category] = []
     inventory[category].append(row)
 
 
-def attach_inventory(inventory, category, parent, identity, data):
+def attach_inventory(
+    inventory: Record,
+    category: str,
+    parent: str,
+    identity: Any,
+    data: Optional[List[Record]],
+) -> None:
     if data is not None:
         append_inventory(
             inventory, category, {parent: identity, "items": data}
         )
 
 
-def collect_pcie(client, inventory, diagnostics, parent, identity, resource):
+def collect_pcie(
+    client: Redfish,
+    inventory: Record,
+    diagnostics: Dict[str, str],
+    parent: str,
+    identity: Any,
+    resource: Record,
+) -> None:
     label = f"{parent.title()} {identity}"
     device_link = relation(resource, "PCIeDevices")
     devices = (
@@ -1242,9 +1327,9 @@ def collect_pcie(client, inventory, diagnostics, parent, identity, resource):
             )
 
 
-def collect_inventory(client):
-    inventory = dict.fromkeys(CATEGORIES)
-    diagnostics = {}
+def collect_inventory(client: Redfish) -> Record:
+    inventory: Record = dict.fromkeys(CATEGORIES)
+    diagnostics: Dict[str, str] = {}
 
     root = client.get("/redfish/v1/")
     systems = read_inventory(
@@ -1426,7 +1511,9 @@ def collect_inventory(client):
     }
 
 
-def parse_inventory_args(argv, prog):
+def parse_inventory_args(
+    argv: Optional[Sequence[str]], prog: Optional[str]
+) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog=prog,
         description=(
@@ -1460,7 +1547,9 @@ def parse_inventory_args(argv, prog):
     return args
 
 
-def inventory_main(argv=None, *, prog=None):
+def inventory_main(
+    argv: Optional[Sequence[str]] = None, *, prog: Optional[str] = None
+) -> int:
     args = parse_inventory_args(argv, prog)
     try:
         with ExitStack() as cleanup:
@@ -1470,8 +1559,11 @@ def inventory_main(argv=None, *, prog=None):
                 raise QueryError("curl not on PATH")
             if args.tls_name:
                 validate_tls_name(args.tls_name)
-            if args.saved_credentials:
-                target, user, password, fingerprint = load_credentials()
+            credentials = (
+                load_credentials() if args.saved_credentials else None
+            )
+            if credentials is not None:
+                target = credentials[0]
             else:
                 print("BMC IP:", file=sys.stderr, flush=True)
                 target = str(ipaddress.ip_address(input().strip()))
@@ -1480,22 +1572,24 @@ def inventory_main(argv=None, *, prog=None):
                         "use a routable IP without a scope identifier"
                     )
             ca_file = args.ca_file
-            if args.saved_credentials:
+            if credentials is not None:
                 ca_file = certificate_file(
-                    cleanup, target, args.tls_name, fingerprint
+                    cleanup, target, args.tls_name, credentials[3]
                 )
             elif args.certificate_sha256:
                 ca_file = certificate_file(
                     cleanup, target, args.tls_name, args.certificate_sha256
                 )
-            if not args.saved_credentials:
+            if credentials is None:
                 print("Username:", file=sys.stderr, flush=True)
                 user = input().strip()
                 password = read_password(args.password_stdin)
+            else:
+                user, password = credentials[1:3]
             if not user or not password:
                 raise ValueError("username and password must not be empty")
             client = Redfish(target, user, password, ca_file, args.tls_name)
-            result = collect_inventory(client)
+            result: Dict[str, Any] = collect_inventory(client)
     except (
         ValueError,
         EOFError,
@@ -1518,80 +1612,85 @@ def inventory_main(argv=None, *, prog=None):
     return 1 if result["unavailable"] or result["diagnostics"] else 0
 
 
-TABLES = {
-    "System Info": (
-        "Name Description Model IndicatorLED Manufacturer PowerState "
-        "SerialNumber PartNumber SystemType AssetTag BiosVersion UUID State"
-    ).split(),
-    "Processor Info": (
-        "Id Name Manufacturer MaxSpeedMHz Model ProcessorArchitecture "
-        "ProcessorType Socket EffectiveFamily TotalCores State"
-    ).split(),
-    "Memory Controller Info": [
-        "Id",
-        "Name",
-        "Capacity MiB",
-        "Manufacturer",
-        "Serial Number",
-        "Part Number",
-        "State",
-        "OperatingSpeed Mhz",
-        "Memory Type",
-        "Description",
-        "AllowedSpeed MHz",
-        "Device Locator",
-    ],
-    "Baseboard Info": [
-        "Name",
-        "Description",
-        "FirmwareVersion",
-        "Model",
-        "State",
-        "PowerState",
-    ],
-    "Network Interfaces Info": (
-        "Name MACAddress InterfaceEnabled IPv4Addresses HostName FullDuplex "
-        "PermanentMACAddress WWPN State"
-    ).split(),
-    "Voltage Info": [
-        "Name",
-        "MemberId",
-        "State",
-        "MinReadingRange",
-        "MaxReadingRange",
-    ],
-    "Fan Info": (
-        "Name MemberId PhysicalContext State Reading(RPM) "
-        "MinReadingRange MaxReadingRange"
-    ).split(),
-    "Temperature Info": (
-        "Name MemberId PhysicalContext State Reading(Celsius)"
-    ).split(),
-    "PCIE Device Info": (
-        "Name Description Manufacturer AssetTag DeviceType "
-        "FirmwareVersion State"
-    ).split(),
-    "PCIE Function Info": [
-        "Id",
-        "Name",
-        "Device Linked",
-        "Device Class",
-        "Class Code",
-        "Device Id",
-        "Vendor Id",
-        "Function Id",
-        "Revision Id",
-        "Sub System Id",
-        "Sub System Vendor Id",
-        "State",
-    ],
-    "Storage Drive Info": (
-        "Name SerialNumber Manufacturer Location Protocol Model Revision "
-        "EncryptionStatus MediaType State"
-    ).split(),
-    "Storage Controller Info": (
-        "MemberId SerialNumber Model FirmwareVersion SpeedGbps State"
-    ).split(),
+TABLES: Dict[str, List[str]] = {
+    name: list(map(str, columns))
+    for name, columns in {
+        "System Info": (
+            "Name Description Model IndicatorLED Manufacturer PowerState "
+            "SerialNumber PartNumber SystemType AssetTag BiosVersion UUID "
+            "State"
+        ).split(),
+        "Processor Info": (
+            "Id Name Manufacturer MaxSpeedMHz Model ProcessorArchitecture "
+            "ProcessorType Socket EffectiveFamily TotalCores State"
+        ).split(),
+        "Memory Controller Info": [
+            "Id",
+            "Name",
+            "Capacity MiB",
+            "Manufacturer",
+            "Serial Number",
+            "Part Number",
+            "State",
+            "OperatingSpeed Mhz",
+            "Memory Type",
+            "Description",
+            "AllowedSpeed MHz",
+            "Device Locator",
+        ],
+        "Baseboard Info": [
+            "Name",
+            "Description",
+            "FirmwareVersion",
+            "Model",
+            "State",
+            "PowerState",
+        ],
+        "Network Interfaces Info": (
+            "Name MACAddress InterfaceEnabled IPv4Addresses HostName "
+            "FullDuplex "
+            "PermanentMACAddress WWPN State"
+        ).split(),
+        "Voltage Info": [
+            "Name",
+            "MemberId",
+            "State",
+            "MinReadingRange",
+            "MaxReadingRange",
+        ],
+        "Fan Info": (
+            "Name MemberId PhysicalContext State Reading(RPM) "
+            "MinReadingRange MaxReadingRange"
+        ).split(),
+        "Temperature Info": (
+            "Name MemberId PhysicalContext State Reading(Celsius)"
+        ).split(),
+        "PCIE Device Info": (
+            "Name Description Manufacturer AssetTag DeviceType "
+            "FirmwareVersion State"
+        ).split(),
+        "PCIE Function Info": [
+            "Id",
+            "Name",
+            "Device Linked",
+            "Device Class",
+            "Class Code",
+            "Device Id",
+            "Vendor Id",
+            "Function Id",
+            "Revision Id",
+            "Sub System Id",
+            "Sub System Vendor Id",
+            "State",
+        ],
+        "Storage Drive Info": (
+            "Name SerialNumber Manufacturer Location Protocol Model Revision "
+            "EncryptionStatus MediaType State"
+        ).split(),
+        "Storage Controller Info": (
+            "MemberId SerialNumber Model FirmwareVersion SpeedGbps State"
+        ).split(),
+    }.items()
 }
 
 INVENTORY_THRESHOLDS = {
@@ -1641,7 +1740,7 @@ ALIASES = {
 }
 
 
-def get_path(record, path):
+def get_path(record: object, path: str) -> Any:
     for key in path.split("."):
         if not isinstance(record, dict):
             return None
@@ -1649,7 +1748,7 @@ def get_path(record, path):
     return record
 
 
-def rows(value):
+def rows(value: object) -> List[Record]:
     return (
         [row for row in value if isinstance(row, dict)]
         if isinstance(value, list)
@@ -1657,7 +1756,7 @@ def rows(value):
     )
 
 
-def text(value):
+def text(value: object) -> str:
     if isinstance(value, bool):
         return str(value).lower()
     if isinstance(value, (str, int, float)):
@@ -1669,7 +1768,7 @@ def text(value):
     return ""
 
 
-def field_value(record, label):
+def field_value(record: Record, label: str) -> str:
     if label == "IPv4Addresses" and isinstance(record.get(label), list):
         return text([row.get("Address") for row in rows(record[label])])
     for path in (label, *ALIASES.get(label, ())):
@@ -1679,11 +1778,17 @@ def field_value(record, label):
     return ""
 
 
-def flatten(groups, key="items"):
+def flatten(groups: object, key: str = "items") -> List[Record]:
     return [item for group in rows(groups) for item in rows(group.get(key))]
 
 
-def readings(groups, legacy_key, modern_type, unit=None, display_key=None):
+def readings(
+    groups: object,
+    legacy_key: str,
+    modern_type: str,
+    unit: Optional[str] = None,
+    display_key: Optional[str] = None,
+) -> List[Record]:
     legacy = [
         (group.get("chassis"), row)
         for group in rows(groups)
@@ -1705,7 +1810,7 @@ def readings(groups, legacy_key, modern_type, unit=None, display_key=None):
     return [row for _, row in legacy] + modern
 
 
-def render_inventory(inventory):
+def render_inventory(inventory: Record) -> str:
     baseboard = rows(inventory.get("BaseBoard"))
     power = inventory.get("Power")
     thermal = inventory.get("Thermal")
@@ -1822,8 +1927,8 @@ SENSOR_THRESHOLDS = {
 }
 
 
-def parse_sensor_details(text):
-    rows = csv_rows(
+def parse_sensor_details(text: str) -> List[Record]:
+    parsed: List[Record] = csv_rows(
         text,
         {
             "name": ("name", "sensor name"),
@@ -1835,14 +1940,16 @@ def parse_sensor_details(text):
             **SENSOR_THRESHOLDS,
         },
     )
-    if not rows or any(row["name"] is None for row in rows):
+    if not parsed or any(row["name"] is None for row in parsed):
         raise QueryError("No complete sensor list was returned")
-    for row in rows:
+    for row in parsed:
         row["thresholds"] = {name: row.pop(name) for name in SENSOR_THRESHOLDS}
-    return rows
+    return parsed
 
 
-def parse_sensor_args(argv, prog):
+def parse_sensor_args(
+    argv: Optional[Sequence[str]], prog: Optional[str]
+) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog=prog,
         description=(
@@ -1863,7 +1970,9 @@ def parse_sensor_args(argv, prog):
     return parser.parse_args(argv)
 
 
-def sensor_main(argv=None, *, prog=None):
+def sensor_main(
+    argv: Optional[Sequence[str]] = None, *, prog: Optional[str] = None
+) -> int:
     args = parse_sensor_args(argv, prog)
     try:
         if not shutil.which("ipmi-sensors"):
@@ -1915,21 +2024,28 @@ COMMANDS = {
 }
 
 
-def parse_command_args(argv):
+def parse_command_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="bmc_cli.py",
         description=__doc__,
         epilog="Run bmc_cli.py COMMAND --help for command-specific options.",
     )
-    parser.add_argument("command", choices=COMMANDS)
-    return parser.parse_args(argv[:1])
+    subparsers = parser.add_subparsers(dest="command")
+    for name, handler in COMMANDS.items():
+        subparsers.add_parser(name, add_help=False).set_defaults(
+            handler=handler
+        )
+    args = parser.parse_args(argv[:1])
+    if args.command is None:
+        parser.error("a command is required")
+    return args
 
 
-def main(argv=None):
+def main(argv: Optional[Sequence[str]] = None) -> int:
     if argv is None:
         argv = sys.argv[1:]
-    command = parse_command_args(argv).command
-    return COMMANDS[command](argv[1:], prog=f"bmc_cli.py {command}")
+    args = parse_command_args(argv)
+    return args.handler(argv[1:], prog=f"bmc_cli.py {args.command}")
 
 
 if __name__ == "__main__":

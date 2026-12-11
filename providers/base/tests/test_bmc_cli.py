@@ -511,6 +511,13 @@ class BmcProtocolTests(TestCase):
             ):
                 peer_certificate("192.0.2.1", "bmc.example.test")
         connection.assert_called_once_with(("192.0.2.1", 443), timeout=10)
+        with ExitStack() as stack:
+            stack.enter_context(patch("bmc_cli.socket.create_connection"))
+            ssl_context = stack.enter_context(patch("bmc_cli.ssl.SSLContext"))
+            tls = ssl_context.return_value.wrap_socket.return_value
+            tls.__enter__.return_value.getpeercert.return_value = None
+            with self.assertRaisesRegex(QueryError, "no TLS certificate"):
+                peer_certificate("192.0.2.1", "bmc.example.test")
         with patch("bmc_cli.peer_certificate") as peer:
             with self.assertRaisesRegex(QueryError, "Expected a SHA-256"):
                 verified_pem("192.0.2.1", None, "invalid fingerprint")
@@ -553,6 +560,31 @@ class BmcProtocolTests(TestCase):
                 with self.assertRaisesRegex(QueryError, "mismatch"):
                     verified_pem("192.0.2.1", None, "0" * 64)
         pem.assert_called_once_with(b"certificate")
+
+    def test_bad_fingerprint_is_rejected_before_password_prompt(self):
+        for handler in (dashboard_main, inventory_main):
+            with self.subTest(handler=handler.__name__):
+                stderr = io.StringIO()
+                with ExitStack() as stack:
+                    stack.enter_context(
+                        patch("sys.stdin", io.StringIO("192.0.2.1\n"))
+                    )
+                    stack.enter_context(redirect_stdout(io.StringIO()))
+                    stack.enter_context(redirect_stderr(stderr))
+                    stack.enter_context(
+                        patch("bmc_cli.shutil.which", return_value="curl")
+                    )
+                    stack.enter_context(
+                        patch(
+                            "bmc_cli.peer_certificate",
+                            return_value=b"certificate",
+                        )
+                    )
+                    self.assertEqual(
+                        handler(["--certificate-sha256", "0" * 64]), 2
+                    )
+                self.assertIn("fingerprint mismatch", stderr.getvalue())
+                self.assertNotIn("Username:", stderr.getvalue())
 
 
 class BmcPasswordInputTests(TestCase):

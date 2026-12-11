@@ -46,7 +46,7 @@ on:
       uc24_arm64_1_queue:
         description: Queue for uc24-arm64 device 1
         type: string
-        default: rpi4
+        default: rpi4b8g-002
       uc24_arm64_1_provision_data:
         description: Provision data for uc24-arm64 device 1
         type: string
@@ -54,7 +54,7 @@ on:
       uc24_arm64_2_queue:
         description: Queue for uc24-arm64 device 2
         type: string
-        default: cert-rpi400
+        default: rpi4b1g-001
       uc24_arm64_2_provision_data:
         description: Provision data for uc24-arm64 device 2
         type: string

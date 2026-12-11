@@ -30,7 +30,7 @@ on:
       uc24_amd64_1_queue:
         description: Queue for uc24-amd64 device 1
         type: string
-        default: dell-precision-tower-7820-c25401
+        default: dell-precision-3260-compact-workstation-c29606
       uc24_amd64_1_provision_data:
         description: Provision data for uc24-amd64 device 1
         type: string

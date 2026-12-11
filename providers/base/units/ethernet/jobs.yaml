@@ -393,13 +393,12 @@ unit: template
 template-resource: device
 template-filter:
   - device.category == 'NETWORK' and device.interface != 'UNKNOWN'
-template-engine: jinja2
-id: ethernet/hotplug-{{interface}}
+id: ethernet/hotplug-{interface}
 template-id: ethernet/hotplug-interface
 depends:
   - ethernet/detect
-summary: Ensure hotplugging works on port {{interface}}
-purpose: Check that hotplugging works on port {{interface}}
+summary: Ensure hotplugging works on port {interface}
+purpose: Check that hotplugging works on port {interface}
 steps: |
   1. Begin the test.
   2. Follow the instructions on the screen.

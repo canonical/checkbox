@@ -397,6 +397,9 @@ environ:
  TEST_TARGET_IPERF
  LD_LIBRARY_PATH
  INTERFACE_SPEED_OVERRIDE
+imports: from com.canonical.plainbox import manifest
+requires:
+ manifest.has_ethernet_adapter == 'True'
 command: network.py test -i {interface} -t iperf --iperf3 --scan-timeout 3600 --fail-threshold 80 --cpu-load-fail-threshold 90 --runtime 90 --num_runs 4
 _purpose:
  This test uses iperf3 to ensure network devices pass data at an acceptable
@@ -417,6 +420,9 @@ environ:
  TEST_TARGET_IPERF
  LD_LIBRARY_PATH
  INTERFACE_SPEED_OVERRIDE
+imports: from com.canonical.plainbox import manifest
+requires:
+ manifest.has_ethernet_adapter == 'True'
 command: network.py test -i {interface} -t iperf --iperf3 --scan-timeout 3600 --fail-threshold 50 --cpu-load-fail-threshold 90 --runtime 90 --num_runs 4 --reverse
 _purpose:
  This test uses iperf3 to ensure network devices pass data at an acceptable

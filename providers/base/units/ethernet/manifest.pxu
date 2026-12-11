@@ -1,6 +1,6 @@
 unit: manifest entry
 id: has_ethernet_adapter
-_name: An Ethernet Port
+_name: An Ethernet Port (built into the device, or provided by an external adapter that is expected to be certified)
 value-type: bool
 
 unit: manifest entry

@@ -1,0 +1,43 @@
+id: sutton-bmc-test-plan
+unit: test plan
+name: Sutton BMC test plan
+description: |
+  Manual BMC, headless installation, graphics, KVM, and in-band IPMI
+  tests. Run disruptive installation and power-control tests only on
+  approved lab systems with the required media and recovery procedures.
+include:
+  - sutton-bmc/credentials
+  - sutton-bmc/dashboard
+  - sutton-bmc/sensors
+  - sutton-bmc/inventory
+  - sutton-bmc/user_guide
+  - sutton-bmc/local_install
+  - sutton-bmc/headless_usb_install
+  - sutton-bmc/remote_image_install
+  - sutton-bmc/local_image_install
+  - sutton-bmc/redirected_media
+  - sutton-bmc/kvm_install_recovery
+  - sutton-bmc/boot_without_media
+  - sutton-bmc/gpu_drivers
+  - sutton-bmc/mirror_displays
+  - sutton-bmc/join_displays
+  - sutton-bmc/graphics_test_selection
+  - sutton-bmc/ast_driver
+  - sutton-bmc/kvm_lifecycle
+  - sutton-bmc/physical_keyboard
+  - sutton-bmc/virtual_keyboard
+  - sutton-bmc/relative_mouse
+  - sutton-bmc/kvm_input_recovery
+  - sutton-bmc/freeipmi_tools
+  - sutton-bmc/ipmi_queries
+  - sutton-bmc/ipmi_network_isolation
+  - sutton-bmc/ipmi_network_restoration
+  - sutton-bmc/remote_power_on
+  - sutton-bmc/orderly_shutdown
+  - sutton-bmc/hard_reset
+  - sutton-bmc/power_cycle
+  - sutton-bmc/hang_recovery
+  - sutton-bmc/ipmi_pre_cold_boot
+  - sutton-bmc/ipmi_cold_boot
+  - sutton-bmc/ipmi_pre_reboot
+  - sutton-bmc/ipmi_reboot

@@ -1,0 +1,27 @@
+unit: category
+id: info
+name: info
+---
+unit: category
+id: documentation
+name: documentation
+---
+unit: category
+id: installation
+name: installation
+---
+unit: category
+id: graphics
+name: graphics
+---
+unit: category
+id: remote-control
+name: remote-control
+---
+unit: category
+id: in-band-ipmi
+name: in-band-ipmi
+---
+unit: category
+id: power-management
+name: power-management

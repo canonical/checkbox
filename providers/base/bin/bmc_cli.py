@@ -34,7 +34,6 @@ from typing import (
     Tuple,
 )
 
-
 Record = Dict[str, Any]
 
 

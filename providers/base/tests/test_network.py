@@ -1233,6 +1233,106 @@ class NetworkTests(unittest.TestCase):
                 network.interface_info(args)
 
 
+class PeerTestTests(unittest.TestCase):
+    def peer_args(self, **kwargs):
+        values = {
+            "interface": "eth0",
+            "target": "192.0.2.20",
+            "runtime": 30,
+            "fail_threshold": 80,
+            "reverse": False,
+        }
+        values.update(kwargs)
+        return Namespace(**values)
+
+    def test_positive_int(self):
+        self.assertEqual(network.positive_int("30"), 30)
+        for value in ("0", "-1", "abc", ""):
+            with self.assertRaises(network.ArgumentTypeError):
+                network.positive_int(value)
+
+    def test_percentage(self):
+        self.assertEqual(network.percentage("0"), 0)
+        self.assertEqual(network.percentage("100"), 100)
+        for value in ("-1", "101", "abc", ""):
+            with self.assertRaises(network.ArgumentTypeError):
+                network.percentage(value)
+
+    def test_ipv4_address(self):
+        self.assertEqual(network.ipv4_address("192.0.2.20"), "192.0.2.20")
+        for value in ("2001:db8::1", "192.0.2", "peer", ""):
+            with self.assertRaises(network.ArgumentTypeError):
+                network.ipv4_address(value)
+
+    @patch("network.interface_test")
+    @patch("network.os.path.isdir", return_value=False)
+    def test_missing_interface(self, mock_isdir, mock_test):
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(network.peer_test(self.peer_args()), 1)
+        mock_test.assert_not_called()
+
+    @patch("network.interface_test")
+    @patch("network.os.path.isdir", return_value=True)
+    def test_empty_interface(self, mock_isdir, mock_test):
+        with self.assertLogs(level="ERROR"):
+            self.assertEqual(
+                network.peer_test(self.peer_args(interface="")), 1
+            )
+        mock_test.assert_not_called()
+
+    @patch("network.interface_test", return_value=0)
+    @patch("network.os.path.isdir", return_value=True)
+    def test_runs_single_worker_iperf3(self, mock_isdir, mock_test):
+        self.assertEqual(network.peer_test(self.peer_args(reverse=True)), 0)
+        test_args = mock_test.call_args[0][0]
+        self.assertEqual(test_args.interface, "eth0")
+        self.assertEqual(test_args.target, "192.0.2.20")
+        self.assertEqual(test_args.test_type, "iperf")
+        self.assertTrue(test_args.iperf3)
+        self.assertEqual(test_args.runtime, 30)
+        self.assertEqual(test_args.fail_threshold, 80)
+        self.assertEqual(test_args.num_threads, 1)
+        self.assertTrue(test_args.dont_toggle_ifaces)
+        self.assertTrue(test_args.reverse)
+
+    @patch("network.interface_test", return_value=0)
+    def test_main_rejects_bad_target(self, mock_test):
+        argv = [
+            "network.py",
+            "peer-test",
+            "-i",
+            "eth0",
+            "--target",
+            "2001:db8::1",
+            "--runtime",
+            "30",
+            "--fail-threshold",
+            "80",
+        ]
+        with patch("sys.argv", argv), redirect_stderr(StringIO()):
+            with self.assertRaises(SystemExit):
+                network.main()
+        mock_test.assert_not_called()
+
+    @patch("network.peer_test", autospec=True, return_value=0)
+    def test_main_peer_test(self, mock_peer_test):
+        argv = [
+            "network.py",
+            "peer-test",
+            "-i",
+            "eth0",
+            "--target",
+            "192.0.2.20",
+            "--runtime",
+            "30",
+            "--fail-threshold",
+            "80",
+            "--reverse",
+        ]
+        with patch("sys.argv", argv):
+            self.assertEqual(network.main(), 0)
+
+
 class InterfaceClassTest(unittest.TestCase):
 
     @patch("network.Interface.__init__", Mock(return_value=None))

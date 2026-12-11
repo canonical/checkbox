@@ -1,40 +1,46 @@
-# Prepared peer traffic tests
+# iperf3 peer TCP tests
 
-The `ethernet/iperf3-peer-tcp-{forward,reverse}` jobs use the shared
-`network.py` helper against an already running iperf3 server on a prepared
-peer. They accept an explicit interface, so they also work with
-caller-prepared VLANs or bonds. Existing Ethernet stress plans do not select
-these jobs automatically.
+These two jobs measure TCP throughput between one interface on this machine
+and a peer you have set up yourself. Use them when the interface isn't
+picked up by the normal Ethernet tests, for example a VLAN, a bond or a VF.
 
-## Inputs
+- `ethernet/iperf3-peer-tcp-forward`: this machine sends, the peer receives.
+- `ethernet/iperf3-peer-tcp-reverse`: the peer sends, this machine receives.
 
-| Environment input | Meaning |
+They aren't part of any existing test plan, so you need to run them
+directly.
+
+## Settings
+
+| Variable | What to set |
 |---|---|
-| `TEST_INTERFACE_IPERF` | Prepared local test interface |
-| `TEST_TARGET_IPERF` | Peer test IPv4 address in the interface's subnet |
-| `IPERF_RUNTIME` | Positive integer test duration in seconds |
-| `IPERF_TCP_FAIL_THRESHOLD` | Minimum percentage of reported maximum speed, integer 0–100 |
+| `TEST_INTERFACE_IPERF` | Interface to test, e.g. `enp23s0f0v0` |
+| `TEST_TARGET_IPERF` | Peer's IPv4 address, in the same subnet |
+| `IPERF_RUNTIME` | How long to run, in seconds |
+| `IPERF_TCP_FAIL_THRESHOLD` | Minimum throughput as % of link speed (0–100) |
 
-Missing or invalid inputs fail the job before the helper runs. The plan's
-caller must treat missing tools and unexpected skips as incomplete tests.
+If a value is missing or wrong, the job fails before any traffic is sent.
 
-## Execution
+## Running
 
-Prepare the test subnet and routes, and start the peer server on port 5201,
-before running the jobs. Each job uses one worker. Forward mode sends from
-this machine to the peer. Reverse mode sends from the peer to this machine,
-while this machine still starts the connection. Run the jobs one after the
-other against the same server.
+On the peer:
 
-Both jobs use `--dont-toggle-ifaces`. The shared helper can still bring the
-selected interface up and save and restore routes. It does not create VLANs
-or bonds, or check their configuration. The caller owns the server, keeps
-the management link working, and prepares and restores the network.
+```
+iperf3 -s
+```
 
-The jobs use the helper's existing percentage-of-link-speed and CPU-limit
-checks. They do not prove hardware offload, full-MTU delivery or bond
-failover.
+On this machine:
 
-If the maximum link speed is unknown, the helper warns and passes. A
-qualification run must make sure an expected maximum speed is available
-before relying on the percentage result.
+```
+export TEST_INTERFACE_IPERF=<iface> TEST_TARGET_IPERF=<peer-ip> IPERF_RUNTIME=30 IPERF_TCP_FAIL_THRESHOLD=10
+sudo -E env "PATH=$PATH" checkbox-cli run 'com.canonical.certification::ethernet/iperf3-peer-tcp-.*'
+```
+
+Each job uses one iperf3 stream and leaves your other interfaces up.
+Set up the interface, address and routes before you start; the jobs
+don't create or clean up VLANs or bonds.
+
+## Link speed
+
+If the link speed can't be read, the job passes with only a warning.
+Check the speed is reported (`ethtool <iface>`) before trusting the result.

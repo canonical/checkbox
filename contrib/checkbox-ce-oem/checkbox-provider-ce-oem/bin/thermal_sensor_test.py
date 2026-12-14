@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
+import argparse
 import errno
-import os
-import sys
-import time
+import hashlib
 import logging
+import os
 import shlex
 import subprocess
-import argparse
-import hashlib
+import sys
+import time
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -62,19 +62,19 @@ class ThermalMonitor:
                 enodata = getattr(e, "errno", None) == errno.ENODATA
                 if enodata and node == self.temp_node:
                     raise SystemExit(
-                        "Error: The {}-{} temperature is not available "
+                        f"Error: The {self._name}-{self.type} temperature is not available "
                         "(ENODATA): the sensor's power domain is off. Check "
                         "that its driver is running; if the domain is "
                         "power-gated while idle, list the device that "
                         "powers it in TZ_KEEP_POWERED. A zone that can "
                         "never be powered can be skipped with "
-                        "TZ_ALLOW_NO_DATA.".format(self._name, self.type)
+                        "TZ_ALLOW_NO_DATA."
                     )
                 raise SystemExit(
-                    "Failed to read node: {}\n{}".format(str(node), e)
+                    f"Failed to read node: {node!s}\n{e}"
                 )
         else:
-            raise FileNotFoundError("{} file not exists".format(str(node)))
+            raise FileNotFoundError(f"{node!s} file not exists")
 
     @property
     def name(self):
@@ -176,7 +176,7 @@ class ThermalMonitor:
 
     @property
     def stable_id(self):
-        stable_data = "{}|{}".format(self.type, self.stable_source)
+        stable_data = f"{self.type}|{self.stable_source}"
         return hashlib.sha1(stable_data.encode()).hexdigest()[:12]
 
 
@@ -301,16 +301,12 @@ def _write_power_control(control, value):
         rc = proc.wait(timeout=KEEP_POWERED_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise SystemExit(
-            "Error: {} did not respond within {} s after writing {} "
-            "(driver runtime resume failed?)".format(
-                control, KEEP_POWERED_TIMEOUT, value
-            )
+            f"Error: {control} did not respond within {KEEP_POWERED_TIMEOUT} s after writing {value} "
+            "(driver runtime resume failed?)"
         )
     if rc != 0:
         raise SystemExit(
-            "Error: failed to set {} to {}: {}".format(
-                control, value, proc.stderr.read().decode().strip()
-            )
+            f"Error: failed to set {control} to {value}: {proc.stderr.read().decode().strip()}"
         )
 
 
@@ -341,8 +337,8 @@ def keep_powered(zone_type):
             control = Path(device, "power", "control")
             if not control.exists():
                 raise SystemExit(
-                    "Error: TZ_KEEP_POWERED device {} has no "
-                    "power/control".format(device)
+                    f"Error: TZ_KEEP_POWERED device {device} has no "
+                    "power/control"
                 )
             original = control.read_text().strip()
             if original == "on":
@@ -424,13 +420,13 @@ def thermal_monitor_test(args):
         if target_name is None:
             raise SystemExit(
                 "Error: Unable to resolve thermal zone for "
-                "stable_id={}".format(args.stable_id)
+                f"stable_id={args.stable_id}"
             )
 
     if args.extra_commands == "stress-ng":
         cmd = (
-            "stress-ng --cpu 0 --io 4 --vm 2 " "--vm-bytes 128M --timeout {}s"
-        ).format(args.duration)
+            f"stress-ng --cpu 0 --io 4 --vm 2 --vm-bytes 128M --timeout {args.duration}s"
+        )
     else:
         cmd = args.extra_commands
 
@@ -445,9 +441,7 @@ def thermal_monitor_test(args):
     )
     if thermal_op.mode == "disabled":
         raise SystemExit(
-            "Error: The {}-{} thermal is disabled".format(
-                thermal_op.name, thermal_op.type
-            )
+            f"Error: The {thermal_op.name}-{thermal_op.type} thermal is disabled"
         )
 
     with keep_powered(zone_type):
@@ -506,12 +500,7 @@ def snapshot_thermal_zones(args):
     for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
         node = ThermalMonitor(thermal.name)
         rows.append(
-            "{}\t{}\t{}\t{}".format(
-                node.stable_id,
-                node.name,
-                node.type,
-                node.stable_source,
-            )
+            f"{node.stable_id}\t{node.name}\t{node.type}\t{node.stable_source}"
         )
 
     snapshot = "\n".join(rows) + "\n"
@@ -556,18 +545,10 @@ def compare_thermal_snapshots(args):
             identity_changed.append((stable_id, before, after))
 
     print(
-        (
-            "summary: before={} after={} missing={} new={} "
-            "stable_id_upgraded={} identity_changed={} renumbered={}"
-        ).format(
-            len(before_ids),
-            len(after_ids),
-            len(missing_ids),
-            len(new_ids),
-            len(stable_id_upgraded),
-            len(identity_changed),
-            len(renumbered),
-        )
+        
+            f"summary: before={len(before_ids)} after={len(after_ids)} missing={len(missing_ids)} new={len(new_ids)} "
+            f"stable_id_upgraded={len(stable_id_upgraded)} identity_changed={len(identity_changed)} renumbered={len(renumbered)}"
+        
     )
 
     for old_id, new_id, before, after in stable_id_upgraded:

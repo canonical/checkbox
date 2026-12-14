@@ -73,6 +73,32 @@ directory (if it exists) for local context, commands, and constraints.
 - All shell scripts in `bin/` directories are checked with **ShellCheck**.
   New scripts must pass ShellCheck before merging.
 
+### Test script command-line interfaces
+
+- New test scripts (e.g. under `providers/*/bin`) should use the form
+  `command subcommand [subcommand ...] --param value --param value`, so
+  the invocation reads like a sentence.
+- Select *what* to do with positional subcommands (e.g. `argparse`
+  subparsers). Use dashed flags only for parameters that tune *how* it is
+  done.
+- Good examples:
+  - `ethernet_test.py speed --threshold-percentage 50`
+  - `rtc_test.py alarm --rtc rtc0` (`providers/base/bin/rtc_test.py`)
+  - `stress_ng_test.py disk --device sda --base-time 240`
+    (`providers/base/bin/stress_ng_test.py`)
+- Bad examples (do not copy these patterns into new scripts):
+  - `ethernet_test.py --speed --threshold-50`: `--speed` is an action
+    disguised as a flag, and `--threshold-50` bakes the value into the
+    flag name instead of passing it as a parameter value.
+  - `package_update.py --verify-upgrade --log-path "$path" foo`: the
+    actions (`--upgrade`, `--rollback`, `--verify-upgrade`,
+    `--verify-rollback`) are flags. Prefer
+    `package_update.py verify-upgrade foo --log-path "$path"`.
+  - `can_bus.py --check-links --expected-count 2`: prefer
+    `can_bus.py check-links --expected-count 2`.
+  - `firmware_info.py --get-version`: prefer
+    `firmware_info.py get-version`.
+
 ### Unit files (PXU / YAML)
 
 - Do not use `template-engine: jinja2` in new or modified units. Jinja2
@@ -234,6 +260,10 @@ Verify these easy-to-miss, project-specific rules when the diff touches them:
 - Submission-format changes update `submission-schema/schema.json`.
 - New hidden `manifest entry` units are coordinated with the DUT config repo.
 - New behaviour is covered by `unittest` / `doctest` / `pytest` tests.
+- New test script command-line interfaces use subcommands for actions and
+  dashed flags only for parameters (see "Test script command-line
+  interfaces" above). Do not request changes to the command-line
+  interfaces of existing scripts unless the diff modifies them.
 - **High severity**: a new or modified unit uses Jinja2
   (`template-engine: jinja2`, `{{ ... }}` or `{% ... %}`) in any field
   other than `purpose`, `steps` or `verification`. Flag it, cite

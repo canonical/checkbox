@@ -34,7 +34,7 @@ category_id: com.canonical.plainbox::firmware
 id: firmware/fwts_{name}.log
 template-id: firmware/fwts_name.log
 before: suspend/suspend_advanced_auto
-depends: firmware/fwts_{name}
+after: firmware/fwts_{name}
 estimated_duration: 1.2
 requires: executable.name == 'fwts'
 user: root

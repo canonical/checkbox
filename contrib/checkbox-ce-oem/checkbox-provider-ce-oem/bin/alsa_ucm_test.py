@@ -25,7 +25,8 @@ It extracts card/verb/device discovery logic from the full
   `--pairing` applies in every mode: paired sinks/sources
   are omitted from sink/source lists, while `resource loopback` lists only
   those pairs; omitting the mode with `--pairing` merges loopback rows plus
-  filtered sinks and sources.
+  filtered sinks and sources. Optional `--ignore` drops devices that are
+  not suitable for testing on the board from every mode.
 - `test`: validates one card+verb+device row by applying UCM configuration
   via `alsaucm` and running a stream verification (speaker-test or arecord).
 - `loopback-test`: enables one Sink device and one Source device under the
@@ -39,6 +40,7 @@ card+verb+device per invocation.
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
 import os
 import re
@@ -402,6 +404,44 @@ def parse_pairing_spec(spec: str | None) -> list[tuple[str, str]]:
     return pairs
 
 
+def parse_ignore_spec(spec: str | None) -> list[str]:
+    """Parse ignore spec 'Line1,HiFi/Line2,card/SOF/*' into patterns."""
+    patterns = []
+    if not spec:
+        return patterns
+    for part in (p.strip() for p in spec.split(",")):
+        if not part:
+            continue
+        if part.count("/") > 2 or "" in part.split("/"):
+            warn(
+                f"Invalid ignore entry '{part}' "
+                "(expected DEVICE, VERB/DEVICE or CARD/VERB/DEVICE)"
+            )
+            continue
+        patterns.append(part)
+    return patterns
+
+
+def is_device_ignored(
+    patterns: list[str], card_name: str, verb_name: str, device: str
+) -> bool:
+    """Return True when *device* matches one of the ignore *patterns*.
+
+    A pattern is ``DEVICE``, ``VERB/DEVICE`` or ``CARD/VERB/DEVICE``, and
+    each part may use shell wildcards, e.g. ``SOF/*`` ignores every device
+    of the SOF verb.
+    """
+    for pattern in patterns:
+        parts = pattern.split("/")
+        target = [card_name, verb_name, device][-len(parts) :]
+        if all(
+            fnmatch.fnmatchcase(value, part)
+            for value, part in zip(target, parts)
+        ):
+            return True
+    return False
+
+
 def find_devices_for_verb_by_type(
     verb_map: dict[str, dict[str, object]],
     verb_name: str,
@@ -431,6 +471,21 @@ def _device_meta_for_verb(
             continue
         seen[name] = str(dev.get("comment") or "")
     return sorted(seen.items(), key=lambda nc: nc[0])
+
+
+def _kept_device_meta(
+    verb_map: dict[str, dict[str, object]],
+    card_name: str,
+    verb_name: str,
+    dtype: str,
+    ignore_patterns: list[str],
+) -> list[tuple[str, str]]:
+    """Return :func:`_device_meta_for_verb` minus the ignored devices."""
+    return [
+        (name, comment)
+        for name, comment in _device_meta_for_verb(verb_map, verb_name, dtype)
+        if not is_device_ignored(ignore_patterns, card_name, verb_name, name)
+    ]
 
 
 def make_resource_row(
@@ -532,6 +587,7 @@ def build_resource_rows(
     parser: UCMJsonParser,
     mode: str | None,
     pairing_spec: str | None,
+    ignore_spec: str | None = None,
 ) -> list[dict[str, str]]:
     """Build flattened resource rows for Checkbox consumption.
 
@@ -540,10 +596,15 @@ def build_resource_rows(
     mode emits only rows for pairs that exist on the verb. With no *mode* and
     a pairing spec, output merges loopback rows plus filtered sinks and
     sources (same rules).
+
+    Devices matching *ignore_spec* (see :func:`is_device_ignored`) are
+    dropped before any of the above, so they appear in no sink, source or
+    loopback row.
     """
     rows = []
     cards = card_manager.list_cards()
     pairs = parse_pairing_spec(pairing_spec)
+    ignore_patterns = parse_ignore_spec(ignore_spec)
     sink_ignore = {pair[0] for pair in pairs}
     source_ignore = {pair[1] for pair in pairs}
 
@@ -566,11 +627,15 @@ def build_resource_rows(
             continue
 
         for verb_name in verb_names:
-            sink_meta = _device_meta_for_verb(
-                verb_map, verb_name, UCM_TYPE_SINK
+            sink_meta = _kept_device_meta(
+                verb_map, card_name, verb_name, UCM_TYPE_SINK, ignore_patterns
             )
-            source_meta = _device_meta_for_verb(
-                verb_map, verb_name, UCM_TYPE_SOURCE
+            source_meta = _kept_device_meta(
+                verb_map,
+                card_name,
+                verb_name,
+                UCM_TYPE_SOURCE,
+                ignore_patterns,
             )
 
             if mode == "loopback":
@@ -646,9 +711,12 @@ def run_resource(
     parser: UCMJsonParser,
     mode: str | None,
     pairing_spec: str | None,
+    ignore_spec: str | None = None,
 ) -> int:
     """Run the resource subcommand."""
-    rows = build_resource_rows(card_manager, parser, mode, pairing_spec)
+    rows = build_resource_rows(
+        card_manager, parser, mode, pairing_spec, ignore_spec
+    )
     print_resource_rows(rows)
     return 0
 
@@ -1486,6 +1554,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "Example: 'Speaker:Mic,Headphones:Mic2'"
         ),
     )
+    p_resource.add_argument(
+        "--ignore",
+        default=None,
+        metavar="SPEC",
+        help=(
+            "Devices to leave out of every resource list (comma-separated). "
+            "Each entry is DEVICE, VERB/DEVICE or CARD/VERB/DEVICE and may "
+            "use shell wildcards. Example: 'Line1,Line2,SOF/*'"
+        ),
+    )
     p_resource.set_defaults(command_name="resource")
 
     p_test = sub.add_parser("test", help="Run one row test")
@@ -1564,7 +1642,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command_name == "resource":
             return run_resource(
-                card_manager, ucm_parser, args.mode, args.pairing
+                card_manager,
+                ucm_parser,
+                args.mode,
+                args.pairing,
+                args.ignore,
             )
         if args.command_name == "test":
             return SingleDeviceRunner(card_manager, ucm_parser).run(args)

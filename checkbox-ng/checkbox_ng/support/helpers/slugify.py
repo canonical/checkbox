@@ -19,7 +19,7 @@
 import string
 
 
-def slugify(_string):
+def slugify(_string: str) -> str:
     """
     Slugify a string
 

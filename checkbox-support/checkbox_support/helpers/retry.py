@@ -96,9 +96,7 @@ def run_with_retry(
             )  # Jitter: up to 50% of the delay
             total_delay = min_delay + jitter
             print(
-                "Waiting {:.2f} seconds before retrying...".format(
-                    total_delay
-                ),
+                f"Waiting {total_delay:.2f} seconds before retrying...",
                 file=sys.stderr,
                 flush=True,
             )

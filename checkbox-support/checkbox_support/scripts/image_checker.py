@@ -6,10 +6,12 @@
 #   Zhongning Li <zhongning.li@canonical.com>
 
 import argparse
-from os.path import exists
-from checkbox_support.snap_utils.system import on_ubuntucore
-from subprocess import DEVNULL, run
+from collections.abc import Sequence
 from contextlib import suppress
+from os.path import exists
+from subprocess import DEVNULL, run
+
+from checkbox_support.snap_utils.system import on_ubuntucore
 
 
 def get_type() -> str:
@@ -20,7 +22,10 @@ def get_type() -> str:
 
 
 def has_desktop_environment(
-    desktop_packages=["ubuntu-desktop", "ubuntu-desktop-minimal"]
+    desktop_packages: "Sequence[str]" = (
+        "ubuntu-desktop",
+        "ubuntu-desktop-minimal",
+    )
 ) -> bool:
     """
     Returns whether there's a desktop environment
@@ -73,7 +78,7 @@ def main():
     parser.add_argument("-d", "--detect_desktop", action="store_true")
     args = parser.parse_args()
 
-    # for furture maintainers, follow the format
+    # for future maintainers, follow the format
     # and print key-value pairs here
     if args.type:
         print(f"type: {get_type()}")

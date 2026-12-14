@@ -4,6 +4,7 @@
 #   Jonathan Cave <jonathan.cave@canonical.com>
 #   Sylvain Pineau <sylvain.pineau@canonical.com>
 
+import hashlib
 import io
 import os
 import re
@@ -11,18 +12,27 @@ import shutil
 import sys
 import subprocess as sp
 import tempfile
+from typing import Optional
 
 import yaml
 
 from checkbox_support.snap_utils.system import get_lk_bootimg_path
 
+EFI_GLOBAL_VARIABLE_GUID = "8be4df61-93ca-11d2-aa0d-00e098032b8c"
+SYSTEMD_LOADER_GUID = "4a67b082-0a4c-41cf-b6c7-440b29bb8c4f"
+EFIVARS_DIR = "/sys/firmware/efi/efivars"
+
 
 def fitdumpimage(filename):
     cmd = f"dumpimage -l {filename}"
     try:
-        out = sp.check_output(cmd, shell=True).decode(sys.stdout.encoding)
-    except Exception:
-        raise SystemExit(1)
+        out = sp.check_output(cmd, shell=True, stderr=sp.STDOUT).decode(
+            sys.stdout.encoding
+        )
+    except sp.CalledProcessError as e:
+        raise SystemExit(
+            "ERROR: {} failed: {}".format(cmd, e.output.decode().strip())
+        )
     buf = io.StringIO(out)
 
     # first line should identify FIT file
@@ -64,6 +74,7 @@ def fitdumpimage(filename):
 
 def get_bootloader(gadget_yaml):
     """Parse gadget.yaml to get bootloader"""
+    bootloader = None
     with open(gadget_yaml) as f:
         data = yaml.load(f, Loader=yaml.SafeLoader)
         for k in data["volumes"].keys():
@@ -89,6 +100,78 @@ def get_uboot_kernel(kernel):
     )
 
 
+def is_pe_image(path: str) -> bool:
+    """
+    Return True if path is a PE/COFF (EFI) binary, such as a UKI that
+    u-boot starts with bootefi, rather than a FIT image.
+    """
+    with open(path, "rb") as f:
+        return f.read(2) == b"MZ"
+
+
+def read_efivar(
+    name: str, guid: str = EFI_GLOBAL_VARIABLE_GUID
+) -> Optional[bytes]:
+    """
+    Return the value of an EFI variable, or None if it does not exist.
+    In efivarfs the first 4 bytes are the variable attributes.
+    """
+    path = os.path.join(EFIVARS_DIR, "{}-{}".format(name, guid))
+    try:
+        with open(path, "rb") as f:
+            return f.read()[4:]
+    except FileNotFoundError:
+        return None
+    except OSError as e:
+        raise SystemExit(
+            "ERROR: cannot read EFI variable {}: {}".format(name, e)
+        )
+
+
+def sha256sum(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def check_uefi_secure_boot(boot_kernel: str, snap_kernel: str) -> None:
+    """
+    Secure Boot check for EBBR u-boot systems (e.g. MediaTek Genio on
+    Ubuntu Core) that boot an EFI kernel image (a UKI) through bootefi.
+    U-Boot verifies the image against the UEFI db when Secure Boot is on,
+    so check that Secure Boot is on and that the booted image is the one
+    in the current kernel snap. SecureBoot is 1 only in User or Deployed
+    mode, so SetupMode needs no separate check. The chain of trust up to
+    U-Boot and the device tree loaded by U-Boot are not covered.
+    """
+    print("Kernel image is an EFI binary, checking UEFI Secure Boot...\n")
+    secure_boot = read_efivar("SecureBoot")
+    if secure_boot is None:
+        raise SystemExit("ERROR: EFI variable SecureBoot not found")
+    print("SecureBoot={}".format(secure_boot[0]))
+    if secure_boot[0] != 1:
+        raise SystemExit("ERROR: UEFI Secure Boot is not enabled")
+
+    # Set by systemd-stub to the path of the image the firmware loaded
+    loaded = read_efivar("LoaderImageIdentifier", SYSTEMD_LOADER_GUID)
+    if loaded is not None:
+        loaded = loaded.decode("utf-16-le").rstrip("\0")
+        print("Booted image: {}".format(loaded))
+        expected = "\\" + "\\".join(boot_kernel.split("/")[-2:])
+        if not loaded.endswith(expected):
+            raise SystemExit(
+                "ERROR: booted image is not {}".format(boot_kernel)
+            )
+
+    if sha256sum(boot_kernel) != sha256sum(snap_kernel):
+        raise SystemExit(
+            "ERROR: boot kernel and current snap kernel do not match"
+        )
+    print("Kernel images in current snap and u-boot match\n")
+
+
 def main():
     if len(sys.argv) != 3:
         raise SystemExit("ERROR: please supply gadget & kernel name")
@@ -103,9 +186,19 @@ def main():
     bootloader = get_bootloader(gadget_yaml)
 
     if bootloader == "u-boot":
+        boot_kernel = get_uboot_kernel(kernel)
+        if not os.path.exists(boot_kernel):
+            raise SystemExit(f"ERROR: boot kernel {boot_kernel} not found")
+
+        if is_pe_image(boot_kernel):
+            check_uefi_secure_boot(
+                boot_kernel, f"/snap/{kernel}/current/kernel.img"
+            )
+            print("Secure Boot appears to be enabled on this system")
+            return
+
         print("Parsing FIT image information...\n")
 
-        boot_kernel = get_uboot_kernel(kernel)
         boot_objects = fitdumpimage(boot_kernel)
 
         for obj, attrs in boot_objects.items():

@@ -46,6 +46,9 @@ def init_logger():
     return root_logger
 
 
+logger = init_logger()
+
+
 class ThermalMonitor:
 
     def __init__(self, name: str):
@@ -251,7 +254,7 @@ def resolve_thermal_zone_name(stable_id, zone_type=None):
 def check_temperature(
     current: "str | int | float", initial: "str | int | float"
 ):
-    logging.info("Initial value: %s, current value: %s", initial, current)
+    logger.info("Initial value: %s, current value: %s", initial, current)
     return int(current) != 0 and current != initial
 
 
@@ -321,7 +324,7 @@ def _restore_power(restore):
     """Restore every device; collect the errors instead of stopping."""
     errors = []
     for control, original in reversed(restore):
-        logging.info("# Restore %s to %s", control, original)
+        logger.info("# Restore %s to %s", control, original)
         try:
             _write_power_control(control, original)
         except SystemExit as e:
@@ -349,9 +352,9 @@ def keep_powered(zone_type):
                 )
             original = control.read_text().strip()
             if original == "on":
-                logging.info("# %s is already powered on", device)
+                logger.info("# %s is already powered on", device)
                 continue
-            logging.info("# Power on %s (was %s)", device, original)
+            logger.info("# Power on %s (was %s)", device, original)
             # queued before the write: a failed driver resume can still
             # leave power/control set to "on"
             restore.append((control, original))
@@ -359,7 +362,7 @@ def keep_powered(zone_type):
         yield
     except BaseException:
         for error in _restore_power(restore):
-            logging.error(error)
+            logger.error(error)
         raise
     errors = _restore_power(restore)
     if errors:
@@ -368,12 +371,12 @@ def keep_powered(zone_type):
 
 def check_temperature_readable(target_name: str, thermal_op: ThermalMonitor):
     current_value = thermal_op.temperature
-    logging.info(
+    logger.info(
         "# TZ_IGNORE_TEMP_CHECK matches %s, readable temperature is %s",
         thermal_op.type,
         current_value,
     )
-    logging.info(
+    logger.info(
         "# Temperature readability check for %s (%s) thermal passed",
         target_name,
         thermal_op.type,
@@ -396,7 +399,7 @@ def monitor_temperature_change(target_name, thermal_op, duration, cmd):
         cur_temp = thermal_op.temperature
         result = check_temperature(cur_temp, initial_value)
         if result:
-            logging.info(
+            logger.info(
                 "# The temperature of %s (%s) thermal has been altered",
                 target_name,
                 thermal_op.type,
@@ -408,7 +411,7 @@ def monitor_temperature_change(target_name, thermal_op, duration, cmd):
         proc.kill()
 
     if result is False:
-        logging.error(
+        logger.error(
             "# The temperature of the %s (%s) thermal remains "
             "consistently at %s",
             target_name,
@@ -440,7 +443,7 @@ def thermal_monitor_test(args):
     thermal_op = ThermalMonitor(target_name)
     zone_type = thermal_op.type
     ignore_temp_check = ignore_temp_check_enabled(zone_type)
-    logging.info(
+    logger.info(
         "# Monitor the temperature of %s (%s) thermal around %s seconds",
         target_name,
         thermal_op.type,
@@ -702,7 +705,6 @@ def register_arguments():
 
 def main():
     args = register_arguments()
-    logger = init_logger()
     if args.debug:
         logger.setLevel(logging.DEBUG)
 

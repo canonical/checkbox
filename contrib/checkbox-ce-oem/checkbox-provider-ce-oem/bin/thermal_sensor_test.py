@@ -8,8 +8,10 @@ import shlex
 import subprocess
 import sys
 import time
+from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 SYS_THERMAL_PATH = "/sys/class/thermal"
 
@@ -46,7 +48,7 @@ def init_logger():
 
 class ThermalMonitor:
 
-    def __init__(self, name):
+    def __init__(self, name: str):
         self._name = name
         self.root_node = Path(SYS_THERMAL_PATH).joinpath(self._name)
         self.type_node = self.root_node.joinpath("type")
@@ -54,7 +56,7 @@ class ThermalMonitor:
         self.mode_node = self.root_node.joinpath("mode")
         self.initial_temp = None
 
-    def _read_node(self, node):
+    def _read_node(self, node: Path):
         if node.exists():
             try:
                 return node.read_text().strip("\n")
@@ -108,12 +110,12 @@ class ThermalMonitor:
     def mode(self):
         return self._read_node(self.mode_node)
 
-    def _read_optional_node(self, node):
+    def _read_optional_node(self, node: Path):
         if node.exists():
             return self._read_node(node)
         return ""
 
-    def _resolve_optional_node_path(self, node):
+    def _resolve_optional_node_path(self, node: Path):
         if node.exists():
             return str(node.resolve(strict=False))
         return ""
@@ -153,7 +155,7 @@ class ThermalMonitor:
         appears or disappears with its driver), so they are not part of
         stable_source.
         """
-        types = []
+        types: "list[str]" = []
         for entry in sorted(self.root_node.glob("cdev[0-9]*")):
             # Only match cdevN, not cdevN_trip_point and similar files.
             if not entry.name[4:].isdigit():
@@ -178,7 +180,7 @@ class ThermalMonitor:
         return hashlib.sha1(stable_data.encode()).hexdigest()[:12]
 
 
-def _load_snapshot(snapshot_path):
+def _load_snapshot(snapshot_path: str):
     entries = {}
     for line in Path(snapshot_path).read_text().splitlines():
         if not line:
@@ -193,7 +195,10 @@ def _load_snapshot(snapshot_path):
 
 
 def _reconcile_legacy_id_upgrades(
-    before_entries, after_entries, missing_ids, new_ids
+    before_entries: "dict[str, Any]",
+    after_entries: "dict[str, Any]",
+    missing_ids: "Sequence[str]",
+    new_ids: "Sequence[str]",
 ):
     """Best-effort mapping for stable_id algorithm upgrades.
 
@@ -243,12 +248,14 @@ def resolve_thermal_zone_name(stable_id, zone_type=None):
     return None
 
 
-def check_temperature(current, initial):
+def check_temperature(
+    current: "str | int | float", initial: "str | int | float"
+):
     logging.info("Initial value: %s, current value: %s", initial, current)
     return int(current) != 0 and current != initial
 
 
-def _zone_type_listed(env_name, zone_type):
+def _zone_type_listed(env_name: str, zone_type: str):
     """True when env_name is "all" or a |-separated list containing type."""
     value = os.getenv(env_name, "").strip()
     if not value:
@@ -261,14 +268,14 @@ def _zone_type_listed(env_name, zone_type):
     return zone_type in listed_types
 
 
-def ignore_temp_check_enabled(zone_type):
+def ignore_temp_check_enabled(zone_type: str):
     return _zone_type_listed("TZ_IGNORE_TEMP_CHECK", zone_type)
 
 
 KEEP_POWERED_TIMEOUT = 20
 
 
-def _keep_powered_devices(zone_type):
+def _keep_powered_devices(zone_type: str) -> "list[str]":
     """Devices listed for zone_type in TZ_KEEP_POWERED.
 
     Format: "<type>:<dev>[,<dev>]|<type>:<dev>...", device paths may
@@ -303,6 +310,8 @@ def _write_power_control(control, value):
             "(driver runtime resume failed?)"
         )
     if rc != 0:
+        # make type checker happy, stderr=subprocess.PIPE guarantees non-null
+        assert proc.stderr
         raise SystemExit(
             f"Error: failed to set {control} to {value}: {proc.stderr.read().decode().strip()}"
         )
@@ -357,7 +366,7 @@ def keep_powered(zone_type):
         raise SystemExit("\n".join(errors))
 
 
-def check_temperature_readable(target_name, thermal_op):
+def check_temperature_readable(target_name: str, thermal_op: ThermalMonitor):
     current_value = thermal_op.temperature
     logging.info(
         "# TZ_IGNORE_TEMP_CHECK matches %s, readable temperature is %s",
@@ -410,7 +419,7 @@ def monitor_temperature_change(target_name, thermal_op, duration, cmd):
 
 
 def thermal_monitor_test(args):
-    target_name = args.name
+    target_name: "str | None" = args.name
     if target_name is None and args.stable_id is not None:
         target_name = resolve_thermal_zone_name(
             args.stable_id, zone_type=args.zone_type
@@ -426,6 +435,8 @@ def thermal_monitor_test(args):
     else:
         cmd = args.extra_commands
 
+    # TODO: target_name is not guaranteed to be non-null here
+    assert target_name is not None
     thermal_op = ThermalMonitor(target_name)
     zone_type = thermal_op.type
     ignore_temp_check = ignore_temp_check_enabled(zone_type)
@@ -453,7 +464,7 @@ def thermal_monitor_test(args):
         )
 
 
-def dump_thermal_zones(args):
+def dump_thermal_zones(args: argparse.Namespace):
 
     for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
         node = ThermalMonitor(thermal.name)
@@ -491,7 +502,7 @@ def dump_thermal_zones(args):
         )
 
 
-def snapshot_thermal_zones(args):
+def snapshot_thermal_zones(args: argparse.Namespace):
     rows = []
     for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
         node = ThermalMonitor(thermal.name)
@@ -506,7 +517,7 @@ def snapshot_thermal_zones(args):
         Path(args.output).write_text(snapshot)
 
 
-def compare_thermal_snapshots(args):
+def compare_thermal_snapshots(args: argparse.Namespace):
     before_entries = _load_snapshot(args.before)
     after_entries = _load_snapshot(args.after)
 

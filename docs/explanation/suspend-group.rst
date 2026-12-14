@@ -96,4 +96,11 @@ warning and orders the jobs without it. No job is removed from the test plan
 because of the suspend group.
 
 Verify the order of a test plan with ``checkbox-cli list-bootstrapped``, and
-look for the dependency problems and warnings that Checkbox logs.
+look for the dependency problems and warnings that Checkbox logs. The order it
+prints includes the suspend group. Keep in mind that:
+
+* it bootstraps the test plan on the machine running the command, so the
+  jobs generated from templates depend on that machine;
+* jobs that no dependency or group orders relative to each other can be
+  listed in a different order from one run to the next. The jobs of the
+  suspend group are always listed as one block.

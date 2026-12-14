@@ -70,9 +70,7 @@ class ThermalMonitor:
                         "never be powered can be skipped with "
                         "TZ_ALLOW_NO_DATA."
                     )
-                raise SystemExit(
-                    f"Failed to read node: {node!s}\n{e}"
-                )
+                raise SystemExit(f"Failed to read node: {node!s}\n{e}")
         else:
             raise FileNotFoundError(f"{node!s} file not exists")
 
@@ -424,9 +422,7 @@ def thermal_monitor_test(args):
             )
 
     if args.extra_commands == "stress-ng":
-        cmd = (
-            f"stress-ng --cpu 0 --io 4 --vm 2 --vm-bytes 128M --timeout {args.duration}s"
-        )
+        cmd = f"stress-ng --cpu 0 --io 4 --vm 2 --vm-bytes 128M --timeout {args.duration}s"
     else:
         cmd = args.extra_commands
 
@@ -545,10 +541,8 @@ def compare_thermal_snapshots(args):
             identity_changed.append((stable_id, before, after))
 
     print(
-        
-            f"summary: before={len(before_ids)} after={len(after_ids)} missing={len(missing_ids)} new={len(new_ids)} "
-            f"stable_id_upgraded={len(stable_id_upgraded)} identity_changed={len(identity_changed)} renumbered={len(renumbered)}"
-        
+        f"summary: before={len(before_ids)} after={len(after_ids)} missing={len(missing_ids)} new={len(new_ids)} "
+        f"stable_id_upgraded={len(stable_id_upgraded)} identity_changed={len(identity_changed)} renumbered={len(renumbered)}"
     )
 
     for old_id, new_id, before, after in stable_id_upgraded:

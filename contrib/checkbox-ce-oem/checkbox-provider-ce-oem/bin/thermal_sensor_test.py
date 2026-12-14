@@ -8,10 +8,11 @@ import shlex
 import subprocess
 import sys
 import time
+from collections import defaultdict
 from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import NamedTuple
 
 SYS_THERMAL_PATH = Path("/sys/class/thermal")
 
@@ -63,9 +64,8 @@ class ThermalMonitor:
         if node.exists():
             try:
                 return node.read_text().strip("\n")
-            except Exception as e:
-                enodata = getattr(e, "errno", None) == errno.ENODATA
-                if enodata and node == self.temp_node:
+            except OSError as e:
+                if e.errno == errno.ENODATA and node == self.temp_node:
                     raise SystemExit(
                         f"Error: The {self._name}-{self.type} temperature is not available "
                         "(ENODATA): the sensor's power domain is off. Check "
@@ -169,7 +169,7 @@ class ThermalMonitor:
         return tuple(sorted(types))
 
     @property
-    def stable_source(self):
+    def stable_source(self) -> str:
         return (
             self.of_node_path
             or self.firmware_node_path
@@ -183,23 +183,45 @@ class ThermalMonitor:
         return hashlib.sha1(stable_data.encode()).hexdigest()[:12]
 
 
-def _load_snapshot(snapshot_path: str):
-    entries = {}
+def list_thermal_zones() -> "list[ThermalMonitor]":
+    """List of all thermal zones sorted by the basename"""
+    zones = sorted(SYS_THERMAL_PATH.glob("thermal_zone*"))
+    return [ThermalMonitor(zone.name) for zone in zones]
+
+
+def group_thermal_zones() -> "dict[str, list[ThermalMonitor]]":
+    """Group thermal zones by their stable_id
+
+    This is added specifically to handle intel NVL, see issue 3167 on github
+    Basically 2 cpu dies both expose x86_pkg_temp with no way to tell them apart
+    So we just treat them as one single unit here
+    A group passes the test if all nodes in the same group passes
+    """
+    groups: "defaultdict[str, list[ThermalMonitor]]" = defaultdict(list)
+    for node in list_thermal_zones():
+        groups[node.stable_id].append(node)
+    return groups
+
+
+class SnapshotEntry(NamedTuple):
+    name: str
+    type: str
+    stable_source: str
+
+
+def _load_snapshot(snapshot_path: str) -> "dict[str, SnapshotEntry]":
+    entries: "dict[str, SnapshotEntry]" = {}
     for line in Path(snapshot_path).read_text().splitlines():
         if not line:
             continue
         stable_id, name, zone_type, stable_source = line.split("\t", 3)
-        entries[stable_id] = {
-            "name": name,
-            "type": zone_type,
-            "stable_source": stable_source,
-        }
+        entries[stable_id] = SnapshotEntry(name, zone_type, stable_source)
     return entries
 
 
 def _reconcile_legacy_id_upgrades(
-    before_entries: "dict[str, Any]",
-    after_entries: "dict[str, Any]",
+    before_entries: "dict[str, SnapshotEntry]",
+    after_entries: "dict[str, SnapshotEntry]",
     missing_ids: "Sequence[str]",
     new_ids: "Sequence[str]",
 ):
@@ -208,19 +230,21 @@ def _reconcile_legacy_id_upgrades(
     This is intended for snapshots produced before/after stable_id strategy
     changes where the thermal zone identity did not actually change.
     """
-    after_by_name_type = {}
+    after_by_name_type: "defaultdict[tuple[str, str], list[str]]" = (
+        defaultdict(list)
+    )
     for stable_id in new_ids:
         entry = after_entries[stable_id]
-        key = (entry["name"], entry["type"])
-        after_by_name_type.setdefault(key, []).append(stable_id)
+        key = (entry.name, entry.type)
+        after_by_name_type[key].append(stable_id)
 
-    upgraded = []
-    missing_remaining = []
+    upgraded: "list[tuple[str, str, SnapshotEntry, SnapshotEntry]]" = []
+    missing_remaining: "list[str]" = []
     new_remaining = set(new_ids)
 
     for stable_id in missing_ids:
         before = before_entries[stable_id]
-        key = (before["name"], before["type"])
+        key = (before.name, before.type)
         matches = after_by_name_type.get(key, [])
         if len(matches) != 1:
             missing_remaining.append(stable_id)
@@ -239,16 +263,15 @@ def _reconcile_legacy_id_upgrades(
     return upgraded, sorted(missing_remaining), sorted(new_remaining)
 
 
-def resolve_thermal_zone_name(stable_id, zone_type=None):
-    for thermal in sorted(SYS_THERMAL_PATH.glob("thermal_zone*")):
-        node = ThermalMonitor(thermal.name)
-        if node.stable_id != stable_id:
-            continue
-        if zone_type is not None and node.type != zone_type:
-            continue
-        return node.name
-
-    return None
+def resolve_thermal_zone_names(
+    stable_id: str, zone_type: "str | None" = None
+) -> "list[str]":
+    nodes = group_thermal_zones().get(stable_id, [])
+    return [
+        node.name
+        for node in nodes
+        if zone_type is None or node.type == zone_type
+    ]
 
 
 def check_temperature(
@@ -421,13 +444,14 @@ def monitor_temperature_change(target_name, thermal_op, duration, cmd):
         raise SystemExit(1)
 
 
-def thermal_monitor_test(args):
-    target_name: "str | None" = args.name
-    if target_name is None and args.stable_id is not None:
-        target_name = resolve_thermal_zone_name(
+def thermal_monitor_test(args: argparse.Namespace):
+    if args.name is not None:
+        names = [args.name]
+    else:
+        names = resolve_thermal_zone_names(
             args.stable_id, zone_type=args.zone_type
         )
-        if target_name is None:
+        if not names:
             raise SystemExit(
                 "Error: Unable to resolve thermal zone for "
                 f"stable_id={args.stable_id}"
@@ -438,8 +462,27 @@ def thermal_monitor_test(args):
     else:
         cmd = args.extra_commands
 
-    # TODO: target_name is not guaranteed to be non-null here
-    assert target_name is not None
+    if len(names) == 1:
+        monitor_zone(names[0], args.duration, cmd)
+        return
+
+    # zones that cannot be told apart are one unit: every one must pass
+    failed: "list[str]" = []
+    for name in names:
+        try:
+            monitor_zone(name, args.duration, cmd)
+        except SystemExit as e:
+            if isinstance(e.code, str):
+                logger.error(e.code)
+            failed.append(name)
+    if failed:
+        raise SystemExit(
+            f"Error: {len(failed)} of {len(names)} zones of "
+            f"stable_id={args.stable_id} failed: {' '.join(failed)}"
+        )
+
+
+def monitor_zone(target_name: str, duration: int, cmd: str):
     thermal_op = ThermalMonitor(target_name)
     zone_type = thermal_op.type
     ignore_temp_check = ignore_temp_check_enabled(zone_type)
@@ -447,7 +490,7 @@ def thermal_monitor_test(args):
         "# Monitor the temperature of %s (%s) thermal around %s seconds",
         target_name,
         thermal_op.type,
-        args.duration,
+        duration,
     )
     if thermal_op.mode == "disabled":
         raise SystemExit(
@@ -462,27 +505,28 @@ def thermal_monitor_test(args):
         monitor_temperature_change(
             target_name,
             thermal_op,
-            args.duration,
+            duration,
             cmd,
         )
 
 
 def dump_thermal_zones(args: argparse.Namespace):
-
-    for thermal in sorted(SYS_THERMAL_PATH.glob("thermal_zone*")):
-        node = ThermalMonitor(thermal.name)
-        stable_id = node.stable_id
-        available = node.temperature_available
+    for stable_id, nodes in group_thermal_zones().items():
+        first = nodes[0]
+        available = all(node.temperature_available for node in nodes)
         # TZ_SKIP always skips; zones in TZ_KEEP_POWERED are powered for
         # the test, so no data while idle does not make them skippable
-        skip = _zone_type_listed("TZ_SKIP", node.type) or (
+        skip = _zone_type_listed("TZ_SKIP", first.type) or (
             not available
-            and _zone_type_listed("TZ_ALLOW_NO_DATA", node.type)
-            and not _keep_powered_devices(node.type)
+            and _zone_type_listed("TZ_ALLOW_NO_DATA", first.type)
+            and not _keep_powered_devices(first.type)
         )
         # testable_stable_id lets a job gate on its own zone with a single
         # comparison; plainbox evaluates each comparison of a requires
         # expression against any record, not against the same record.
+        # A group of zones sharing a stable_id is one record, otherwise
+        # the template would instantiate clashing jobs with the same id.
+        # Per-zone fields list one space-separated value per zone.
         print(
             (
                 "name: {}\nmode: {}\ntype: {}\nstable_id: {}\n"
@@ -490,15 +534,15 @@ def dump_thermal_zones(args: argparse.Namespace):
                 "firmware_node_path: {}\ncdev_types: {}\n"
                 "temp_available: {}\ntestable_stable_id: {}\n"
             ).format(
-                node.name,
-                node.mode,
-                node.type,
+                " ".join(node.name for node in nodes),
+                " ".join(node.mode for node in nodes),
+                first.type,
                 stable_id,
-                node.sysfs_path,
-                node.device_path,
-                node.of_node_path,
-                node.firmware_node_path,
-                "|".join(node.cdev_types),
+                " ".join(node.sysfs_path for node in nodes),
+                first.device_path,
+                first.of_node_path,
+                first.firmware_node_path,
+                " ".join("|".join(node.cdev_types) for node in nodes),
                 available,
                 "none" if skip else stable_id,
             )
@@ -506,11 +550,12 @@ def dump_thermal_zones(args: argparse.Namespace):
 
 
 def snapshot_thermal_zones(args: argparse.Namespace):
-    rows = []
-    for thermal in sorted(SYS_THERMAL_PATH.glob("thermal_zone*")):
-        node = ThermalMonitor(thermal.name)
+    rows: "list[str]" = []
+    for stable_id, nodes in group_thermal_zones().items():
+        names = " ".join(node.name for node in nodes)
+        first = nodes[0]
         rows.append(
-            f"{node.stable_id}\t{node.name}\t{node.type}\t{node.stable_source}"
+            f"{stable_id}\t{names}\t{first.type}\t{first.stable_source}"
         )
 
     snapshot = "\n".join(rows) + "\n"
@@ -546,11 +591,11 @@ def compare_thermal_snapshots(args: argparse.Namespace):
     for stable_id in common_ids:
         before = before_entries[stable_id]
         after = after_entries[stable_id]
-        if before["name"] != after["name"]:
+        if before.name != after.name:
             renumbered.append((stable_id, before, after))
         if (
-            before["type"] != after["type"]
-            or before["stable_source"] != after["stable_source"]
+            before.type != after.type
+            or before.stable_source != after.stable_source
         ):
             identity_changed.append((stable_id, before, after))
 
@@ -565,22 +610,22 @@ def compare_thermal_snapshots(args: argparse.Namespace):
                 "stable_id_upgraded: type={} {} -> {} name={} "
                 "stable_source={} -> {}"
             ).format(
-                before["type"],
+                before.type,
                 old_id,
                 new_id,
-                before["name"],
-                before["stable_source"],
-                after["stable_source"],
+                before.name,
+                before.stable_source,
+                after.stable_source,
             )
         )
 
     for stable_id, before, after in renumbered:
         print(
             "renumbered: type={} stable_id={} {} -> {}".format(
-                before["type"],
+                before.type,
                 stable_id,
-                before["name"],
-                after["name"],
+                before.name,
+                after.name,
             )
         )
 
@@ -588,10 +633,10 @@ def compare_thermal_snapshots(args: argparse.Namespace):
         print(
             "identity_changed: stable_id={} {}|{} -> {}|{}".format(
                 stable_id,
-                before["type"],
-                before["stable_source"],
-                after["type"],
-                after["stable_source"],
+                before.type,
+                before.stable_source,
+                after.type,
+                after.stable_source,
             )
         )
 
@@ -599,9 +644,9 @@ def compare_thermal_snapshots(args: argparse.Namespace):
         before = before_entries[stable_id]
         print(
             "missing_after: type={} stable_id={} name={}".format(
-                before["type"],
+                before.type,
                 stable_id,
-                before["name"],
+                before.name,
             )
         )
 
@@ -609,9 +654,9 @@ def compare_thermal_snapshots(args: argparse.Namespace):
         after = after_entries[stable_id]
         print(
             "new_after: type={} stable_id={} name={}".format(
-                after["type"],
+                after.type,
                 stable_id,
-                after["name"],
+                after.name,
             )
         )
 

@@ -62,19 +62,26 @@ def has_nvidia_signature(modinfo_output, nvidia_version):
     return False
 
 
-def has_nvidia_package_support(nvidia_version):
-    pkg = f"nvidia-driver-{nvidia_version.split('.')[0]}"
+def has_nvidia_package_support(nvidia_version: str) -> bool:
+    base_pkg = f"nvidia-driver-{nvidia_version.split('.')[0]}"
+    packages = (base_pkg, f"{base_pkg}-open")
+    errors = []
 
-    try:
-        apt_output = subprocess.check_output(
-            ["apt", "show", pkg],
-            stderr=subprocess.DEVNULL,
-            text=True,
-        )
+    for pkg in packages:
+        try:
+            apt_output = subprocess.check_output(
+                ["apt", "show", pkg],
+                stderr=subprocess.DEVNULL,
+                text=True,
+            )
+        except subprocess.CalledProcessError as e:
+            errors.append(f"E: Cannot check package {pkg}: {e}")
+            continue
+
         support = None
-        for line in apt_output.split("\n"):
+        for line in apt_output.splitlines():
             if line.startswith("Support:"):
-                support = line.split()[1]
+                support = line[len("Support:") :].strip() or None
                 break
 
         if support == "LTSB":
@@ -84,13 +91,13 @@ def has_nvidia_package_support(nvidia_version):
             print("Nvidia driver is production version.")
             return True
         else:
-            print(f"E: {pkg} is not LTS version, please check.")
-            print(f"Package {pkg} has support type: {support}")
-            subprocess.run(["apt-cache", "madison", pkg])
-            return False
-    except subprocess.CalledProcessError as e:
-        print(f"E: Cannot check package {pkg}: {e}")
-        return False
+            errors.append(f"E: {pkg} is not LTS version, please check.")
+            errors.append(f"Package {pkg} has support type: {support}")
+
+    for error in errors:
+        print(error)
+    subprocess.run(["apt-cache", "madison", *packages])
+    return False
 
 
 def get_nvidia_version_modinfo():

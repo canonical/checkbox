@@ -1491,8 +1491,10 @@ class SessionState:
         group, and then, until nothing changes:
 
         - jobs that reboot the machine (noreturn flag) are only kept if they
-          run before suspend. A reboot after suspend would reset the suspend
-          state, so the job and all the jobs that run after it are left out,
+          run before every suspend job, even if they declare the suspend
+          group. A reboot after suspend would reset the suspend state, so the
+          job, all the jobs that run after it and all the jobs of their
+          declared groups are left out,
         - all the jobs of a group declared by a member join the group too, so
           that the declared group is not split,
         - jobs that run after a member and before another one join the group
@@ -1539,8 +1541,13 @@ class SessionState:
             path = job_map[job_id].get_group_path()
             return path[0] if path else None
 
-        before_suspend = reach(suspend_ids, predecessors)
-        # Jobs that declare the suspend group are always in it
+        # A job runs before suspend only if it runs before every suspend job
+        # of the list: with two suspend jobs, a job between them runs after
+        # the first one.
+        before_suspend = set.intersection(
+            *(reach({suspend_id}, predecessors) for suspend_id in suspend_ids)
+        )
+        # Jobs that declare the suspend group
         declared = {
             job_id
             for job_id in job_map
@@ -1556,16 +1563,26 @@ class SessionState:
         excluded = set()
         rebooting = set()
         while True:
-            # A reboot is only allowed before suspend. Jobs running after such
-            # a reboot can't rely on the suspend state either.
+            # A reboot is only allowed before suspend, even for the jobs that
+            # declare the suspend group. Jobs running after such a reboot
+            # can't rely on the suspend state either.
             rebooting |= {
                 job_id
-                for job_id in group - declared
+                for job_id in group
                 if "noreturn" in job_map[job_id].get_flag_set()
                 and job_id not in before_suspend
             }
             tainted = rebooting | reach(rebooting, successors)
-            excluded |= tainted - declared
+            # Declared groups are kept whole: if one of their jobs is left out
+            # of the suspend group, all of them are
+            tainted_top_groups = {
+                declared_top_group(job_id) for job_id in tainted
+            } - {None, Suspend.GROUP}
+            excluded |= tainted | {
+                job_id
+                for job_id in job_map
+                if declared_top_group(job_id) in tainted_top_groups
+            }
             group -= excluded
             # Keep the declared groups of the members whole
             top_groups = {declared_top_group(job_id) for job_id in group}
@@ -1591,15 +1608,20 @@ class SessionState:
             )
         for job_id in sorted((excluded - rebooting) & group_candidates):
             logger.info(
-                "%s is not in the suspend group: it runs after a job that "
-                "reboots the machine after suspend",
+                "%s is not in the suspend group: it runs after, or is grouped "
+                "with, a job that reboots the machine after suspend",
                 job_id,
             )
         self._suspend_group_ids = group - declared
-        return {
+        paths = {
             job_id: [Suspend.GROUP] + list(job_map[job_id].get_group_path())
             for job_id in self._suspend_group_ids
         }
+        # Jobs that declare the suspend group but must be left out of it keep
+        # the rest of their declared path
+        for job_id in declared & excluded:
+            paths[job_id] = list(job_map[job_id].get_group_path())[1:]
+        return paths
 
     def _is_suspend_group_problem(self, problem):
         """

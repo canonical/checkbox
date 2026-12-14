@@ -45,12 +45,14 @@ Then Checkbox completes the group:
 * If a job runs after a job of the group and before another one, it joins the
   group too. Otherwise the jobs could not be ordered.
 * A job that reboots or powers off the machine (``noreturn`` flag) stays in the
-  group only if it runs before suspend. Otherwise it is left out, together
-  with all the jobs that run after it, as they can't rely on the suspend state
-  anymore. They run after the group.
+  group only if it runs before every suspend job of the test plan, even if it
+  declares the suspend group. Otherwise it is left out, together with all the
+  jobs that run after it, as they can't rely on the suspend state anymore,
+  and with the jobs of their declared groups, so these groups are not split.
+  They run after the group.
 
-There is no need to write ``group: suspend`` in a unit. Writing it is harmless,
-and it is a way to force a job into the block.
+There is no need to write ``group: suspend`` in a unit. Writing it is a way to
+force a job into the block, but it doesn't bypass the rule on reboots above.
 
 The declared groups of the jobs become subgroups of the suspend group. A job in
 ``group_A`` runs in ``[suspend, group_A]`` and its ``after-suspend`` sibling in

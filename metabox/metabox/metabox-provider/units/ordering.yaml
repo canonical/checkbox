@@ -613,3 +613,57 @@ include:
   - nested_groups_template_setup_id
 bootstrap_include:
   - nested_groups_template_resource
+---
+# Suspend group. The suspend group is formed around the suspend job of the
+# base provider (com.canonical.certification namespace), so these jobs use it
+# and not the suspend mock of this provider. The scenario launcher disables
+# suspend in the manifest: the suspend job is never run, only ordered.
+# - suspend_group_A runs before suspend and has an "after suspend" sibling
+# - suspend_group_B shares the declared group of suspend_group_A
+# - suspend_group_check checks the suspend state
+# - suspend_group_unrelated isn't related to suspend: without the suspend
+#   group it would run between suspend_group_B and suspend
+id: suspend_group_A
+flags:
+  - simple
+  - also-after-suspend
+group: suspend_group_user
+command: 'true'
+---
+id: suspend_group_B
+flags:
+  - simple
+after:
+  - suspend_group_A
+group: suspend_group_user
+command: 'true'
+---
+id: suspend_group_check
+flags:
+  - simple
+depends:
+  - com.canonical.certification::suspend/suspend_advanced_auto
+command: 'true'
+---
+id: suspend_group_unrelated
+flags:
+  - simple
+after:
+  - suspend_group_B
+command: 'true'
+---
+# Expected order:
+# suspend_group_A suspend_group_B suspend/suspend_advanced_auto
+# then after-suspend-suspend_group_A and suspend_group_check (any order)
+# then suspend_group_unrelated
+id: ordering_suspend_group
+name: ordering_suspend_group
+unit: test plan
+description: Suspend group order test
+include:
+  - suspend_group_A
+  - suspend_group_unrelated
+  - com.canonical.certification::suspend/suspend_advanced_auto
+  - suspend_group_check
+  - after-suspend-suspend_group_A
+  - suspend_group_B

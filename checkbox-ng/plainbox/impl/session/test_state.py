@@ -1804,6 +1804,57 @@ class SuspendGroupTests(TestCase):
         self.assertEqual(self.order(session), [self.SUSPEND, "R", "B"])
         self.assertEqual(self.in_group(session), {self.SUSPEND})
 
+    def test_declared_reboot_after_suspend_is_left_out(self):
+        # Declaring the suspend group doesn't bypass the reboot rule
+        reboot = self.make_job(
+            "R",
+            flags=["noreturn"],
+            depends=[self.SUSPEND],
+            group=[Suspend.GROUP, "sub"],
+        )
+        check = self.make_job(
+            "V", depends=["R", self.SUSPEND], group=Suspend.GROUP
+        )
+        other = self.make_job("W", depends=[self.SUSPEND])
+        session, problems = self.solve(
+            check, reboot, other, self.make_job(self.SUSPEND)
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(self.order(session), [self.SUSPEND, "W", "R", "V"])
+
+    def test_reboot_between_two_suspend_jobs_is_left_out(self):
+        # Running before the manual suspend job is not enough: R also runs
+        # after the automated one
+        auto = self.make_job(self.SUSPEND)
+        reboot = self.make_job(
+            "R",
+            flags=["noreturn"],
+            after=[self.SUSPEND],
+            before=["suspend/suspend_advanced"],
+        )
+        manual = self.make_job("suspend/suspend_advanced")
+        check = self.make_job("V", depends=["suspend/suspend_advanced"])
+        session, problems = self.solve(auto, reboot, manual, check)
+        self.assertEqual(problems, [])
+        self.assertNotIn("R", self.in_group(session))
+        self.assertEqual(
+            self.order(session),
+            [self.SUSPEND, "R", "suspend/suspend_advanced", "V"],
+        )
+
+    def test_declared_group_of_excluded_reboot_is_kept_whole(self):
+        impacted = self.make_job("A", depends=[self.SUSPEND], group="G")
+        reboot = self.make_job(
+            "R", depends=["A"], flags=["noreturn"], group="G"
+        )
+        check = self.make_job("V", depends=[self.SUSPEND])
+        session, problems = self.solve(
+            impacted, reboot, check, self.make_job(self.SUSPEND)
+        )
+        self.assertEqual(problems, [])
+        self.assertContiguous(self.order(session), ["A", "R"])
+        self.assertEqual(self.in_group(session), {self.SUSPEND, "V"})
+
     def test_job_between_members_joins_group(self):
         # A runs before suspend and X between them: without X in the group
         # the jobs could not be ordered

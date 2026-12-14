@@ -30,6 +30,7 @@ plugin: shell
 category_id: com.canonical.plainbox::bluetooth
 id: bluetooth/bluetooth-state-synchronization
 depends: bluetooth/detect
+flags: also-after-suspend
 requires:
  package.name == 'bluez'
  package.name == 'gnome-control-center'

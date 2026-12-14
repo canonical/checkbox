@@ -4,6 +4,7 @@ plugin: shell
 category_id: com.canonical.plainbox::firmware
 id: firmware/fwts_{name}
 template-id: firmware/fwts_name
+before: suspend/suspend_advanced_auto
 estimated_duration: 1.2
 requires: executable.name == 'fwts'
 user: root
@@ -13,17 +14,48 @@ _summary: Run {name} test from Firmware Test Suite.
 
 unit: template
 template-resource: fwts
+plugin: shell
+category_id: com.canonical.plainbox::firmware
+id: after-suspend-firmware/fwts_{name}
+template-id: after-suspend-firmware/fwts_name
+depends: suspend/suspend_advanced_auto
+estimated_duration: 1.2
+requires: executable.name == 'fwts'
+user: root
+command: checkbox-support-fwts_test -t {name} -l "$PLAINBOX_SESSION_SHARE"/after_suspend_fwts_{name}.log
+_description: Run {name} test from Firmware Test Suite after suspend.
+_summary: Run {name} test from Firmware Test Suite after suspend.
+
+unit: template
+template-resource: fwts
 plugin: attachment
 mime-type: application/x-xz
 category_id: com.canonical.plainbox::firmware
 id: firmware/fwts_{name}.log
 template-id: firmware/fwts_name.log
+before: suspend/suspend_advanced_auto
+after: firmware/fwts_{name}
 estimated_duration: 1.2
 requires: executable.name == 'fwts'
 user: root
 command: [[ -e "$PLAINBOX_SESSION_SHARE"/fwts_{name}.log ]] && xz -c "$PLAINBOX_SESSION_SHARE"/fwts_{name}.log
 _description: Attach log for FWTS {name} test.
 _summary: Attach log for FWTS {name} test.
+
+unit: template
+template-resource: fwts
+plugin: attachment
+mime-type: application/x-xz
+category_id: com.canonical.plainbox::firmware
+id: after-suspend-firmware/fwts_{name}.log
+template-id: after-suspend-firmware/fwts_name.log
+depends: after-suspend-firmware/fwts_{name}
+estimated_duration: 1.2
+requires: executable.name == 'fwts'
+user: root
+command: [[ -e "$PLAINBOX_SESSION_SHARE"/after_suspend_fwts_{name}.log ]] && xz -c "$PLAINBOX_SESSION_SHARE"/after_suspend_fwts_{name}.log
+_description: Attach log for FWTS {name} test after suspend.
+_summary: Attach log for FWTS {name} test after suspend.
 
 plugin:shell
 category_id: com.canonical.plainbox::firmware
@@ -114,6 +146,7 @@ command:
   [ -f "$PLAINBOX_SESSION_SHARE/acpidump.log" ] && gzip -c "$PLAINBOX_SESSION_SHARE/acpidump.log"
 
 id: firmware/fwupdmgr_get_devices
+flags: also-after-suspend
 plugin: attachment
 mime-type: application/json
 category_id: com.canonical.plainbox::firmware

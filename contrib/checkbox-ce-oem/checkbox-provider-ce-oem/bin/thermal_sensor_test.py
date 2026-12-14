@@ -21,7 +21,7 @@ def init_logger():
     Set the logger to log DEBUG and INFO to stdout, and
     WARNING, ERROR, CRITICAL to stderr.
     """
-    root_logger = logging.getLogger()
+    root_logger = logging.getLogger(__name__)
     root_logger.setLevel(logging.INFO)
     logger_format = "%(asctime)s %(levelname)-8s %(message)s"
     date_format = "%Y-%m-%d %H:%M:%S"

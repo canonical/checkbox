@@ -53,7 +53,7 @@ catching before landing tests.
 - Don't `print('error message')` and `exit(1)`. [^1][^2]
 `raise SystemExit('error message')` instead.
 - Always look if a common utility function is provided by `checkbox-support` [^1]
-- Always use `argparse.ArgumentParser` to parse your cli arguments unless your script genuinely do not need any parameters. Even if it's just a single positional parameter, write a simple `ArgumentParser` instead of just using `sys.argv[1]` [^1]
+- Always use `argparse.ArgumentParser` to parse your cli arguments unless your script genuinely does not need any parameters. Even if it's just a single positional parameter, write a simple `ArgumentParser` instead of just using `sys.argv[1]` [^1]
 - Always print a command output that doesn't match the form you expect. For example: `Expected value='a', but got 'b' instead` [^3]
 - Always favour `subprocess.check_...` functions when launching a command. Avoid `subprocess.Popen` unless absolutely necessary. [^2][^3]
 - Always favour parsing `json` output rather than free text. [^2][^3]
@@ -82,7 +82,7 @@ subparsers) select *what* to do, dashed flags are only for parameters that contr
   - Bad: `firmware_info.py --get-version`, prefer `firmware_info.py get-version`
 
 Good external examples include `snap`, `systemctl`, and `nmcli`.
-  - However, note that `systemctl` and `nmcli` genuinely has a lot of features which requires them to have deeply nested subcommand chains. **Your test is very unlikely to be this complicated**. Do not have multiple subcommand verbs unless absolutely necessary.
+  - However, note that `systemctl` and `nmcli` genuinely have a lot of features that require them to have deeply nested subcommand chains. **Your test is very unlikely to be this complicated**. Do not use multiple subcommand verbs unless absolutely necessary.
 
 # PlainboXUnits (PXUs)
 

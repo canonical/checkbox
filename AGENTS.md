@@ -93,7 +93,7 @@ directory (if it exists) for local context, commands, and constraints.
   - `package_update.py --verify-upgrade --log-path "$path" foo`: the
     actions (`--upgrade`, `--rollback`, `--verify-upgrade`,
     `--verify-rollback`) are flags. Prefer
-    `package_update.py verify upgrade foo --log-path "$path"`.
+    `package_update.py verify-upgrade foo --log-path "$path"`.
   - `can_bus.py --check-links --expected-count 2`: prefer
     `can_bus.py check-links --expected-count 2`.
   - `firmware_info.py --get-version`: prefer

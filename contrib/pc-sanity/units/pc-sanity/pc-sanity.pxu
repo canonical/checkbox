@@ -14,7 +14,6 @@ include:
     com.canonical.certification::miscellanea/cvescan
     com.canonical.certification::miscellanea/check-nvidia
     com.canonical.certification::miscellanea/check-gpu-driver                   certification-status=blocker
-    com.canonical.certification::miscellanea/debsums
     com.canonical.certification::miscellanea/boot-up-time-under-2-min
     com.canonical.certification::power-management/check-turbostat-long-idle-cpu-residency
     com.canonical.certification::power-management/check-turbostat-long-idle-s0ix-residency

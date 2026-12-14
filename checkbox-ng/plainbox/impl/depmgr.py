@@ -334,12 +334,19 @@ class DependencySolver:
     """
 
     @classmethod
-    def resolve_dependencies(cls, job_list, visit_list=None):
+    def resolve_dependencies(
+        cls, job_list, visit_list=None, group_policy=None
+    ):
         """
         Solve the dependency graph expressed as a list of job definitions.
 
         :param list job_list: list of known jobs
         :param list visit_list: (optional) list of jobs to solve
+        :param group_policy:
+            (optional) function called with the list of pulled jobs, once
+            the "before" dependencies are known and before the groups are
+            created. It returns a dictionary mapping job ids to the group path
+            to use for this solution instead of the one declared by the job.
 
         The visit_list, if specified, allows to consider only a part of the
         graph while still having access and knowledge of all jobs.
@@ -352,7 +359,7 @@ class DependencySolver:
         :raises DependencyMissingError:
             if a required job does not exist.
         """
-        return cls(job_list)._solve(visit_list)
+        return cls(job_list, group_policy)._solve(visit_list)
 
     def get_all_dependencies(self, job_list):
         """
@@ -374,13 +381,18 @@ class DependencySolver:
         """
         return self._solve_pull_deps(job_list)
 
-    def __init__(self, job_list):
+    def __init__(self, job_list, group_policy=None):
         """
         Instantiate a new dependency solver with the specified list of jobs.
 
+        :param group_policy:
+            see :meth:`resolve_dependencies`
         :raises DependencyDuplicateError:
             if the initial job_list has any duplicate jobs
         """
+        self._group_policy = group_policy
+        # Group paths that override the declared ones for this solution
+        self._group_path_overrides = {}
         # Remember the jobs that were passed
         self._job_list = job_list
         # Build a map of jobs (by id)
@@ -439,6 +451,12 @@ class DependencySolver:
             job.controller.add_before_deps(
                 job, self._pulled_map, self._job_map
             )
+
+        # Let the caller decide the group of the jobs for this solution. This
+        # is done here because only now the whole set of jobs to order and all
+        # their dependencies (before included) are known.
+        if self._group_policy is not None:
+            self._group_path_overrides = self._group_policy(pull_solution)
 
         # Look for groups in the pulled map
         self.create_groups(pull_solution)
@@ -668,6 +686,17 @@ class DependencySolver:
         self._job_state_map[job.id] = State.FINISHED
         self._order_solution.append(job)
 
+    def get_group_path(self, job):
+        """
+        Get the group path of the job for this solution.
+
+        This is the path returned by the group policy, if any, or the one
+        declared by the job.
+        """
+        if job.id in self._group_path_overrides:
+            return self._group_path_overrides[job.id]
+        return job.get_group_path()
+
     def create_groups(self, solution):
         """
         Create the groups that are used in the list of pulled jobs.
@@ -679,7 +708,7 @@ class DependencySolver:
         self._jobs_in_groups = {}
 
         for job in solution:
-            path = job.get_group_path()
+            path = self.get_group_path(job)
             # If the job is not in a group, skip it
             if not path:
                 continue

@@ -10,3 +10,4 @@ Explanation
    configs
    release_process/canary
    resource-detect-job-pattern
+   suspend-group

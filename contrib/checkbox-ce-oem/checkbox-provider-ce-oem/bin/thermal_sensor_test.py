@@ -13,7 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-SYS_THERMAL_PATH = "/sys/class/thermal"
+SYS_THERMAL_PATH = Path("/sys/class/thermal")
 
 
 def init_logger():
@@ -53,7 +53,7 @@ class ThermalMonitor:
 
     def __init__(self, name: str):
         self._name = name
-        self.root_node = Path(SYS_THERMAL_PATH).joinpath(self._name)
+        self.root_node = SYS_THERMAL_PATH.joinpath(self._name)
         self.type_node = self.root_node.joinpath("type")
         self.temp_node = self.root_node.joinpath("temp")
         self.mode_node = self.root_node.joinpath("mode")
@@ -240,7 +240,7 @@ def _reconcile_legacy_id_upgrades(
 
 
 def resolve_thermal_zone_name(stable_id, zone_type=None):
-    for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
+    for thermal in sorted(SYS_THERMAL_PATH.glob("thermal_zone*")):
         node = ThermalMonitor(thermal.name)
         if node.stable_id != stable_id:
             continue
@@ -469,7 +469,7 @@ def thermal_monitor_test(args):
 
 def dump_thermal_zones(args: argparse.Namespace):
 
-    for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
+    for thermal in sorted(SYS_THERMAL_PATH.glob("thermal_zone*")):
         node = ThermalMonitor(thermal.name)
         stable_id = node.stable_id
         available = node.temperature_available
@@ -507,7 +507,7 @@ def dump_thermal_zones(args: argparse.Namespace):
 
 def snapshot_thermal_zones(args: argparse.Namespace):
     rows = []
-    for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
+    for thermal in sorted(SYS_THERMAL_PATH.glob("thermal_zone*")):
         node = ThermalMonitor(thermal.name)
         rows.append(
             f"{node.stable_id}\t{node.name}\t{node.type}\t{node.stable_source}"

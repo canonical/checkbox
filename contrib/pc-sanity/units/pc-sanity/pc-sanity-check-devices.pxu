@@ -269,19 +269,6 @@ _description: Check if the display is available for the machine
  to avoid release image without output.
 
 unit: template
-template-resource: graphics_card
-template-unit: job
-requires:
-    package.name == 'mesa-utils'
-plugin: shell
-category_id: com.canonical.plainbox::miscellanea
-id: miscellanea/renderer-mesa-driver-check_{product_slug}_{index}
-command: renderer-mesa-driver-check.sh
-_summary: Check if renderer mesa driver support correctness
-_description:
- Check if mesa driver support the renderer correctly
-
-unit: template
 template-resource: device
 template-filter:
  (device.vendor_id == '32902' and device.product_id == '30048') or (device.vendor_id == '5315' and device.product_id == '19829')

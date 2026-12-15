@@ -104,8 +104,8 @@ def run_with_timeout(
     Note: the function, *args and **kwargs must be picklable to use this.
     """
     assert timeout_s > 0, "Timeout must be more than 0"
-    result_queue = Queue()
-    exception_queue = Queue()
+    result_queue: "multiprocessing.Queue[R]" = Queue()
+    exception_queue: "multiprocessing.Queue[BaseException]" = Queue()
 
     def _f(*args: "P.args", **kwargs: "P.kwargs"):
         os.setsid()

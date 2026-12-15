@@ -266,6 +266,17 @@ class TestHelpers(unittest.TestCase):
                 # mount folder is already gone, removal failure is tolerated
                 with gen_random_file():
                     pass
+                with patch(MODULE + ".RandomData", side_effect=OSError):
+                    with self.assertRaises(OSError):
+                        with gen_random_file():
+                            pass
+
+    @patch(MODULE + ".subprocess.call", return_value=0)
+    @patch(MODULE + ".logger.warning")
+    def test_mount_usb_storage_umount_failure(self, mock_warning, mock_call):
+        with mount_usb_storage("sda1"):
+            mock_call.return_value = 1
+        mock_warning.assert_called_once()
 
     @patch(MODULE + ".subprocess.Popen")
     def test_get_md5sum(self, mock_popen):

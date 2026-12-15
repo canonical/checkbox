@@ -22,14 +22,14 @@ The test is performed by the following steps:
     6. report the result and return associated values back to plainbox.
 """
 
-import sys
-import subprocess
-import os
 import collections
-import tempfile
-import logging
-import errno
 import contextlib
+import errno
+import logging
+import os
+import subprocess
+import sys
+import tempfile
 
 PLAINBOX_SESSION_SHARE = os.environ.get("PLAINBOX_SESSION_SHARE", "")
 FOLDER_TO_MOUNT = tempfile.mkdtemp()
@@ -58,7 +58,7 @@ class RandomData:
     This class is ported from the original checkbox script.
     """
 
-    def __init__(self, size):
+    def __init__(self, size: int):
         """
         init method of class RandomData.
 
@@ -91,7 +91,7 @@ class RandomData:
             word_deque.rotate(int(seed_deque[0]))
             seed_deque.rotate(1)
 
-    def _write_test_data_file(self, size):
+    def _write_test_data_file(self, size: int):
         data = self._generate_test_data()
         while os.path.getsize(self.tfile.name) < size:
             self.tfile.write(next(data).encode("UTF-8"))
@@ -99,7 +99,7 @@ class RandomData:
         return self
 
 
-def get_partition_info():
+def get_partition_info() -> str:
     """
     get partition info.
 
@@ -133,7 +133,7 @@ def get_partition_info():
     return partition
 
 
-def run_read_write_test():
+def run_read_write_test() -> None:
     """try to mount the partition candidates."""
     # random file as a benchmark, a "source" file
     with gen_random_file() as random_file:
@@ -152,7 +152,7 @@ def run_read_write_test():
 
 
 @contextlib.contextmanager
-def mount_usb_storage(partition):
+def mount_usb_storage(partition: str):
     """
     initialize the configuration so we could get ready to test jobs.
 
@@ -206,7 +206,7 @@ def mount_usb_storage(partition):
             logging.info("umount %s successfully." % FOLDER_TO_MOUNT)
 
 
-def read_test(random_file):
+def read_test(random_file: RandomData) -> None:
     """perform the read test."""
     logging.debug("===================")
     logging.debug("reading test begins")
@@ -217,7 +217,7 @@ def read_test(random_file):
     print("PASS: all reading tests passed.")
 
 
-def read_test_unit(random_source_file, idx=""):
+def read_test_unit(random_source_file: RandomData, idx: str = "") -> None:
     """
     perform the read test.
 
@@ -262,7 +262,7 @@ def read_test_unit(random_source_file, idx=""):
         sys.exit(1)
 
 
-def write_test(random_file):
+def write_test(random_file: RandomData) -> None:
     """perform a writing test."""
     logging.debug("===================")
     logging.debug("writing test begins")
@@ -273,14 +273,12 @@ def write_test(random_file):
     average_speed = sum(write_speed_list) / REPETITION_NUM
     file_size_in_mb = RANDOM_FILE_SIZE / (1024 * 1024)
     print(
-        "Average writing speed is: {:.3f} MB/s "
-        "({}x{} MB files were written)".format(
-            average_speed, REPETITION_NUM, file_size_in_mb
-        )
+        f"Average writing speed is: {average_speed:.3f} MB/s "
+        f"({REPETITION_NUM}x{file_size_in_mb} MB files were written)"
     )
 
 
-def write_test_unit(random_file, idx=""):
+def write_test_unit(random_file: RandomData, idx: str = "") -> float:
     """
     perform the writing test.
 
@@ -342,6 +340,7 @@ def gen_random_file():
     :return: a RandomData object
     """
     logging.debug("generating a random file")
+    random_file = None
     try:
         random_file = RandomData(RANDOM_FILE_SIZE)
         yield random_file
@@ -356,10 +355,11 @@ def gen_random_file():
                 % FOLDER_TO_MOUNT
             )
         # delete the random file (source file of a writing test)
-        os.unlink(random_file.tfile.name)
+        if random_file:
+            os.unlink(random_file.tfile.name)
 
 
-def get_md5sum(file_to_check):
+def get_md5sum(file_to_check: str) -> "str | None":
     """
     get md5sum of file_to_check.
 

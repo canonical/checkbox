@@ -116,19 +116,20 @@ class TestBackendPlumbing(unittest.TestCase):
         with patch("hdmirx_utils.os.path.exists", return_value=False):
             self.assertFalse(self.backend.is_available())
 
-    def test_set_enabled_issues_enable_ioctl(self):
-        captured = {}
+    def test_set_enabled_passes_value_not_pointer(self):
+        captured = []
 
         def fake_ioctl(fd, request, arg):
-            captured["request"] = request
-            captured["value"] = arg.value
+            captured.append((request, arg))
 
         with patch("hdmirx_utils.os.open", return_value=7), patch(
             "hdmirx_utils.os.close"
         ), patch("hdmirx_utils.fcntl.ioctl", side_effect=fake_ioctl):
             self.backend.set_enabled(True)
-        self.assertEqual(captured["request"], 0x40044803)
-        self.assertEqual(captured["value"], 1)
+            self.backend.set_enabled(False)
+        # A plain int, so fcntl passes the value and not a buffer address
+        self.assertEqual(captured, [(0x40044803, 1), (0x40044803, 0)])
+        self.assertIs(type(captured[0][1]), int)
 
     def test_ioctl_failure_wraps_as_ioctlerror(self):
         with patch("hdmirx_utils.os.open", return_value=7), patch(

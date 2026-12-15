@@ -33,8 +33,17 @@ from collections.abc import Callable
 from contextlib import suppress
 from functools import partial, wraps
 from queue import Empty
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import patch
+
+if TYPE_CHECKING:
+    from typing import ParamSpec, TypeVar
+
+    # this allows type checkers and LSPs to tie param and rtypes together
+    # but doesn't actually introduce runtime behavior
+    P = ParamSpec("P")
+    R = TypeVar("R")
+
 
 # The inner function `_f` in run_with_timeout may be a closure and cannot be
 # pickled, so it requires the "fork" start method. Python 3.14 changed the
@@ -82,8 +91,11 @@ def kill_tree(pid: int):
 #     f: Callable[P, R], timeout_s: float, *args: P.args, **kwargs: P.kwargs
 # ) -> R:
 def run_with_timeout(
-    f: "Callable[..., Any]", timeout_s: float, *args: Any, **kwargs: Any
-) -> Any:
+    f: "Callable[P, R]",
+    timeout_s: float,
+    *args: "P.args",
+    **kwargs: "P.kwargs",
+) -> "R":
     """
     Runs a function with the given args and kwargs. If the function doesn't
     terminate within timeout_s seconds, this raises TimeoutError the function
@@ -95,7 +107,7 @@ def run_with_timeout(
     result_queue = Queue()
     exception_queue = Queue()
 
-    def _f(*args, **kwargs):
+    def _f(*args: "P.args", **kwargs: "P.kwargs"):
         os.setsid()
         try:
             result = f(*args, **kwargs)
@@ -147,12 +159,18 @@ def run_with_timeout(
     except BaseException:
         # If an exception is raised in the main process, we will kill the
         # process tree
+        assert process.pid
+        # non-null guaranteed by .start()
+        # this just makes the type checker happy
         kill_tree(process.pid)
         # Re-raise so the parent can exit
         raise
 
     if process.is_alive():
         # this tries to kill the whole process tree, not just the child.
+        assert process.pid
+        # non-null guaranteed by .start()
+        # this just makes the type checker happy
         kill_tree(process.pid)
         raise TimeoutError(f"Task unable to finish in {timeout_s}s")
 
@@ -181,9 +199,9 @@ def timeout(timeout_s: float):
     function doesn't terminate within the timeout, raises TimeoutError
     """
 
-    def timeout_timeout_s(f: "Callable[..., Any]"):
+    def timeout_timeout_s(f: "Callable[P, R]"):
         @wraps(f)
-        def _f(*args: Any, **kwargs: Any):
+        def _f(*args: "P.args", **kwargs: "P.kwargs"):
             return run_with_timeout(f, timeout_s, *args, **kwargs)
 
         return _f
@@ -192,8 +210,11 @@ def timeout(timeout_s: float):
 
 
 def fake_run_with_timeout(
-    f: "Callable[..., Any]", timeout_s: float, *args: Any, **kwargs: Any
-):
+    f: "Callable[P, R]",
+    timeout_s: float,
+    *args: "P.args",
+    **kwargs: "P.kwargs",
+) -> "R":
     return f(*args, **kwargs)
 
 

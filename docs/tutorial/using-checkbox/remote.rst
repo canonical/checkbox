@@ -160,28 +160,33 @@ on the controller. You should see a screen like this:
 The different choices are explained in the  :ref:`Checkbox remote
 explanation <remote_session_control>`. Let's select the option "Exit and
 stop the Checkbox service on the agent" by highlighting it with the arrows
-and pressing ``Space``, then press ``Enter``. Checkbox exits, and you can
-see the Checkbox agent Systemd service is not running anymore:
+and pressing ``Space``, then press ``Enter``. Checkbox exits, and the
+Checkbox agent process is terminated.
+
+However, the Checkbox snap configures the agent service to always restart, so
+Systemd starts a new agent about a second later. You can check this by
+looking at the service status:
 
 .. code-block:: none
 
-    systemctl is-active snap.checkbox.agent.service
-    inactive
+    systemctl status snap.checkbox.agent.service
 
-If you try reconnecting to the agent, the controller will wait 5 minutes
-for the agent to be reactivated, after what it will time out:
-
-.. code-block:: none
-
-    checkbox.checkbox-cli control 127.0.0.1
-    .....
-    Connection timed out.
-
-Restart the agent by typing:
+The ``Active:`` line shows that the service is running again, and the time it
+has been running for shows that it was restarted just now. The service log
+shows the agent stopping and starting again:
 
 .. code-block:: none
 
-    sudo systemctl start snap.checkbox.agent.service
+    journalctl -u snap.checkbox.agent.service -n 20
+
+Since a new agent is already running, you can reconnect to it straight away
+with ``checkbox.checkbox-cli control 127.0.0.1``.
+
+.. note::
+
+   If you start the agent yourself with ``sudo checkbox.checkbox-cli
+   run-agent`` instead of using the Systemd service, this option stops the
+   agent for good, and you have to start it again by hand.
 
 Wrapping up
 ===========

@@ -1084,8 +1084,15 @@ In Checkbox we have a coverage requirement for new pull requests.
 This is to ensure that new contributions do not add source paths that are not
 explored in testing and therefore easy to break down the line with any change.
 
-If you want to collect the coverage of your contribution you can run the
-following:
+If you want to collect the coverage of your contribution, first install the
+``coverage`` package in your virtual environment, as it is not installed by
+``just setup``:
+
+.. code-block:: none
+
+    (checkbox_venv) $ pip install coverage
+
+Then run the following:
 
 .. code-block:: none
 
@@ -1206,6 +1213,14 @@ our test file:
 
     (checkbox_venv) $ ./manage.py build
     cc -Wall -pedantic ../../src/vfork_memory_share_test.c -o vfork_memory_share_test
+
+When working with a provider from source, Checkbox only makes the compiled
+binaries listed in ``src/EXECUTABLES`` available to jobs. Add our new binary
+to that file:
+
+.. code-block:: none
+
+    (checkbox_venv) $ echo vfork_memory_share_test > src/EXECUTABLES
 
 
 Add a new test to our provider that calls our new binary by name like a script:

@@ -46,7 +46,8 @@ Checkbox.  As you can see, there are a lot! Let's filter the list. Press the
 
     filter:
 
-Type ``Tutorial`` (with an uppercase ``T``) and press ``Enter`` to validate.
+Type ``tutorial`` and press ``Enter`` to validate. The filter is not case
+sensitive and matches both the name and the identifier of the test plans.
 All of a sudden, the list becomes much less intimidating!
 
 .. code-block:: none

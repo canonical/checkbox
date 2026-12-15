@@ -18,15 +18,25 @@
 # You should have received a copy of the GNU General Public License
 # along with Checkbox.  If not, see <http://www.gnu.org/licenses/>.
 
-import unittest
-import subprocess
 import contextlib
-from unittest.mock import patch, MagicMock, call
+import os
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import MagicMock, call, patch
 
+from checkbox_support.scripts import usb_read_write
 from checkbox_support.scripts.usb_read_write import (
+    gen_random_file,
+    get_md5sum,
+    get_partition_info,
     mount_usb_storage,
+    read_test,
+    write_test,
     write_test_unit,
 )
+
+MODULE = "checkbox_support.scripts.usb_read_write"
 
 
 class TestUsbReadWrite(unittest.TestCase):
@@ -198,6 +208,78 @@ class TestMountUsbStorage(unittest.TestCase):
 
         # Verify that the program logs the error message
         mock_log.assert_called_once_with("mount /dev/sda1 on /mnt/usb failed.")
+
+
+class TestHelpers(unittest.TestCase):
+    def test_get_partition_info(self):
+        with tempfile.TemporaryDirectory() as share:
+            with patch(MODULE + ".PLAINBOX_SESSION_SHARE", share):
+                # missing info file
+                with self.assertRaises(SystemExit):
+                    get_partition_info()
+                info = os.path.join(share, usb_read_write.USB_INSERT_INFO)
+                with open(info, "w") as f:
+                    f.write("sdb1\n")
+                self.assertEqual(get_partition_info(), "sdb1")
+                # ambiguous info file
+                with open(info, "w") as f:
+                    f.write("sdb1\nsdc1\n")
+                with self.assertRaises(SystemExit):
+                    get_partition_info()
+        with patch(MODULE + ".PLAINBOX_SESSION_SHARE", ""):
+            with self.assertRaises(SystemExit):
+                get_partition_info()
+
+    @patch(MODULE + ".os.remove")
+    @patch(MODULE + ".subprocess.Popen")
+    def test_read_test(self, mock_popen, mock_remove):
+        random_file = MagicMock()
+        random_file.tfile.name = "/tmp/random"
+        communicate = mock_popen.return_value.communicate
+        communicate.return_value = (b"abc  file\n", None)
+        read_test(random_file)
+        self.assertEqual(mock_remove.call_count, usb_read_write.REPETITION_NUM)
+
+        communicate.side_effect = [(b"abc  f\n", None), (b"def  f\n", None)]
+        with self.assertRaises(SystemExit):
+            read_test(random_file)
+
+    @patch(MODULE + ".write_test_unit", return_value=10.0)
+    def test_write_test(self, mock_write_test_unit):
+        write_test(MagicMock())
+        self.assertEqual(
+            mock_write_test_unit.call_count, usb_read_write.REPETITION_NUM
+        )
+
+    def test_gen_random_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            mount_dir = os.path.join(tmp, "mnt")
+            os.mkdir(mount_dir)
+            with patch(MODULE + ".RANDOM_FILE_SIZE", 1024), patch(
+                MODULE + ".FOLDER_TO_MOUNT", mount_dir
+            ):
+                with gen_random_file() as random_file:
+                    name = random_file.tfile.name
+                    self.assertGreaterEqual(os.path.getsize(name), 1024)
+                self.assertFalse(os.path.exists(name))
+                self.assertFalse(os.path.exists(mount_dir))
+                # mount folder is already gone, removal failure is tolerated
+                with gen_random_file():
+                    pass
+
+    @patch(MODULE + ".subprocess.Popen")
+    def test_get_md5sum(self, mock_popen):
+        communicate = mock_popen.return_value.communicate
+        communicate.return_value = (b"abc  /tmp/file\n", None)
+        self.assertEqual(get_md5sum("/tmp/file"), "abc")
+
+        communicate.return_value = (b"", None)
+        with self.assertRaises(SystemExit):
+            get_md5sum("/tmp/file")
+
+        mock_popen.side_effect = FileNotFoundError(2, "not found")
+        with self.assertRaises(SystemExit):
+            get_md5sum("/tmp/file")
 
 
 if __name__ == "__main__":

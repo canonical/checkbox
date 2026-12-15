@@ -28,8 +28,16 @@ import random
 import sys
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
+
+if TYPE_CHECKING:
+    from typing import ParamSpec, TypeVar
+
+    # this allows type checkers and LSPs to tie param and rtypes together
+    # but doesn't actually introduce runtime behavior
+    P = ParamSpec("P")
+    R = TypeVar("R")
 
 
 # the correct way to do this after 3.12 is
@@ -37,11 +45,11 @@ from unittest.mock import patch
 #    f: "Callable[P, R]", max_attempts: int, delay: float, *args: P.args, **kwargs: P.kwargs
 # ) -> R:
 def run_with_retry(
-    f: "Callable[..., Any]",
+    f: "Callable[P, R]",
     max_attempts: int,
     delay: float,
-    *args: Any,
-    **kwargs: Any,
+    *args: "P.args",
+    **kwargs: "P.kwargs",
 ):
     """
     Run the f function. If it fails, retry for up to max_attempts times, adding
@@ -128,11 +136,11 @@ def retry(max_attempts: int, delay: float):
 
 
 def fake_run_with_retry(
-    f: "Callable[..., Any]",
+    f: "Callable[P, R]",
     max_attempts: int,
     delay: float,
-    *args: Any,
-    **kwargs: Any,
+    *args: "P.args",
+    **kwargs: "P.kwargs",
 ):
     return f(*args, **kwargs)
 

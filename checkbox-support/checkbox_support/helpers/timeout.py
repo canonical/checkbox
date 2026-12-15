@@ -76,14 +76,14 @@ def kill_tree(pid: int):
     would rather avoid it
     """
     if shutil.which("bash"):
-        return subprocess.run(["bash", "-c", f"kill -9 -{pid}"])
+        return subprocess.run(["bash", "-c", f"kill -9 -{pid}"], check=False)
     elif shutil.which("zsh"):
-        return subprocess.run(["zsh", "-c", f"kill -9 -{pid}"])
+        return subprocess.run(["zsh", "-c", f"kill -9 -{pid}"], check=False)
     with suppress(subprocess.CalledProcessError):
         # if SHELL is sh or doesn't support -XX pid, this will fail
         return subprocess.check_call(f"kill -9 -{pid}", shell=True)
     # lets at least kill the direct pid
-    return subprocess.run(f"kill -9 {pid}", shell=True)
+    return subprocess.run(f"kill -9 {pid}", check=False, shell=True)
 
 
 # the correct way to do this after 3.12 is

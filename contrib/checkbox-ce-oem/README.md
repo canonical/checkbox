@@ -224,6 +224,16 @@ ALSA_UCM_LOOPBACK_PAIRING={sink1}:{source1},{sink2}:{source2},...
 UCM device names from "alsaucm -c <card> dump json"
 e.g. ALSA_UCM_LOOPBACK_PAIRING=Line2:Line1,Line4:Line3
 
+id: ce-oem-audio/alsa-ucm-sinks-list, ce-oem-audio/alsa-ucm-sources-list, ce-oem-audio/alsa-ucm-loopback-list (optional)
+ALSA_UCM_IGNORE={entry1},{entry2},...
+Each entry is {device}, {verb}/{device} or {card}/{verb}/{device}; every
+part may use case-sensitive shell wildcards (*, ?, [...]). Matching
+devices get no resource, so no test job; a loopback pair is dropped when
+its sink or source is ignored.
+See checkbox-provider-ce-oem/units/audio/README.md.
+e.g. ALSA_UCM_IGNORE=mt8395evk/HiFi/Line1,mt8395evk/HiFi/Line2
+e.g. ALSA_UCM_IGNORE=HiFi/Line*,SOF/*
+
 id: ce-oem-audio/alsa-ucm-loopback-tests (optional, default 10)
 ALSA_UCM_LOOPBACK_DURATION={seconds}
 e.g. ALSA_UCM_LOOPBACK_DURATION=10

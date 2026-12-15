@@ -57,7 +57,7 @@ def run_with_retry(
     succeed, raise the encountered exception.
     """
     initial_delay = 1
-    backoff_factor = 2.0
+    backoff_factor = 2
     if max_attempts < 1:
         raise ValueError(
             f"max_attempts should be at least 1 ({max_attempts} was used)"
@@ -95,7 +95,7 @@ def run_with_retry(
                 # wrong order
                 sys.stdout.flush()
                 raise
-            min_delay = min(
+            min_delay: float = min(
                 initial_delay * (backoff_factor**attempt),
                 delay,
             )

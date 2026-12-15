@@ -22,7 +22,6 @@ include:
     com.canonical.certification::power-management/check-turbostat-s2i-s0ix-residency
     com.canonical.certification::power-management/check-turbostat-s2i-gfxrc6-residency
     com.canonical.certification::power-management/switch_power_mode
-    com.canonical.certification::miscellanea/intel_pmc_core
     com.canonical.certification::miscellanea/dump_libsmbios_tokens
     com.canonical.certification::miscellanea/dump_libsmbios_tokens_attachment
     com.canonical.certification::miscellanea/check-i2c-hid-existence

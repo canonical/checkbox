@@ -168,7 +168,7 @@ class TestMountUsbStorage(unittest.TestCase):
         mock_exit.assert_not_called()
 
     @patch("checkbox_support.scripts.usb_read_write.subprocess.call")
-    @patch("logging.error")
+    @patch("checkbox_support.scripts.usb_read_write.logger.error")
     def test_mount_usb_storage_failure(self, mock_log, mock_call):
         """
         Test the failure scenario:

@@ -57,7 +57,7 @@ def run_with_retry(
     succeed, raise the encountered exception.
     """
     initial_delay = 1
-    backoff_factor = 2
+    backoff_factor = 2.0
     if max_attempts < 1:
         raise ValueError(
             f"max_attempts should be at least 1 ({max_attempts} was used)"
@@ -123,11 +123,11 @@ def retry(max_attempts: int, delay: float):
 
     # correct way to annotate after 3.12 is
     # def decorator_retry[**P, R](f: Callable[P, R]):
-    def decorator_retry(f: "Callable[..., Any]"):
+    def decorator_retry(f: "Callable[P, R]"):
         @functools.wraps(f)
         # after 3.12:
         # def _f(*args: P.args, **kwargs: P.kwargs):
-        def _f(*args: Any, **kwargs: Any):
+        def _f(*args: "P.args", **kwargs: "P.kwargs"):
             return run_with_retry(f, max_attempts, delay, *args, **kwargs)
 
         return _f

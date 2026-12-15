@@ -33,6 +33,7 @@ from gst_utils import (
     execute_command,
     get_test_file_name_by_params,
     manage_test_file_by_params,
+    stage_artifacts,
 )
 
 logging.basicConfig(
@@ -237,4 +238,5 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    with stage_artifacts():
+        main()

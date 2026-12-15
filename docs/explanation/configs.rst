@@ -220,7 +220,8 @@ When running the ``check-config`` command, the following will be reported:
     -  Unexpected variable 'wrong_var' in section [test selection] Origin: /home/user/.config/checkbox.conf
 
 Indeed, there is a typo in the name of the ``[test plan]`` section (it is
-written ``[test_plan]``), and
+written ``[test_plan]``), and an unknown variable is set in the
+``[test selection]`` section.
 a unknown variable is set in the ``[test selection]`` section. For more
 information on the available sections and variables, please check the
 :ref:`launcher` reference.

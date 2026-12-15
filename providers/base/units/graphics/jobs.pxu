@@ -401,6 +401,10 @@ command:
      echo 'ERROR: renderer is Intel when DRI_PRIME=1'
      exit 1
  fi
+ if grep -qi 'llvmpipe' <<<"$renderer"; then
+     echo 'ERROR: renderer is llvmpipe (software rendering)'
+     exit 1
+ fi
 _summary: Check the OpenGL renderer (AMD GPU and DRI_PRIME=1, nvidia GPU and __NV_PRIME_RENDER_OFFLOAD=1 __GLX_VENDOR_LIBRARY_NAME=nvidia)
 
 unit: template

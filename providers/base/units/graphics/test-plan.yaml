@@ -72,6 +72,14 @@ include:
       certification-status: blocker
   - graphics/vulkaninfo-api-version:
       certification-status: blocker
+  - graphics/index_kernel_driver_bound_product_slug:
+      certification-status: blocker
+  - graphics/nvidia_module_signed:
+      certification-status: blocker
+  - graphics/index_nvidia_driver_available_product_slug:
+      certification-status: blocker
+  - graphics/index_nvidia_runtime_pm_product_slug:
+      certification-status: non-blocker
 bootstrap_include:
   - graphics_card
 ---
@@ -165,6 +173,10 @@ include:
       certification-status: blocker
   - after-suspend-graphics/vulkaninfo-debug:
       certification-status: blocker
+  - after-suspend-graphics/index_kernel_driver_bound_product_slug:
+      certification-status: blocker
+  - after-suspend-graphics/index_nvidia_runtime_pm_product_slug:
+      certification-status: non-blocker
 ---
 id: after-suspend-graphics-gpu-cert-automated
 unit: test plan

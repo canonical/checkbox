@@ -473,19 +473,18 @@ def _device_meta_for_verb(
     return sorted(seen.items(), key=lambda nc: nc[0])
 
 
-def _kept_device_meta(
-    verb_map: dict[str, dict[str, object]],
+def _ignored_names(
+    device_meta: list[tuple[str, str]],
     card_name: str,
     verb_name: str,
-    dtype: str,
     ignore_patterns: list[str],
-) -> list[tuple[str, str]]:
-    """Return :func:`_device_meta_for_verb` minus the ignored devices."""
-    return [
-        (name, comment)
-        for name, comment in _device_meta_for_verb(verb_map, verb_name, dtype)
-        if not is_device_ignored(ignore_patterns, card_name, verb_name, name)
-    ]
+) -> set[str]:
+    """Return the names in *device_meta* that match *ignore_patterns*."""
+    return {
+        name
+        for name, _comment in device_meta
+        if is_device_ignored(ignore_patterns, card_name, verb_name, name)
+    }
 
 
 def make_resource_row(
@@ -494,6 +493,7 @@ def make_resource_row(
     verbs: str,
     sink: tuple[str, str] | None = None,
     source: tuple[str, str] | None = None,
+    ignored: bool | None = None,
 ) -> dict[str, str]:
     """Build one resource row with optional device fields.
 
@@ -504,6 +504,11 @@ def make_resource_row(
     to the device name so the ``*DeviceName`` field is always present
     alongside its matching ``*Device`` key.  Pass ``None`` to omit a
     side entirely (e.g. for NA rows or single-device rows).
+
+    ``ignored`` adds the ``IgnoreTest`` field (``True``/``False``); the
+    test templates require ``IgnoreTest == "False"``, so a device matching
+    ``ALSA_UCM_IGNORE`` still gets a job, reported as skipped with the
+    reason, instead of disappearing from the session.
     """
     row = {
         "SoundCard": sound_card,
@@ -518,6 +523,8 @@ def make_resource_row(
         name, comment = source
         row["SourceDevice"] = name
         row["SourceDeviceName"] = comment or name
+    if ignored is not None:
+        row["IgnoreTest"] = str(ignored)
     return row
 
 
@@ -528,6 +535,7 @@ def _matched_loopback_rows(
     pairs: list[tuple[str, str]],
     sink_meta: list[tuple[str, str]],
     source_meta: list[tuple[str, str]],
+    ignored: set[str] = frozenset(),
 ) -> list[dict[str, str]]:
     """Return loopback rows for pairs present in both device lists.
 
@@ -536,7 +544,8 @@ def _matched_loopback_rows(
     ``source_meta`` are ``(name, comment)`` tuples from
     :func:`_device_meta_for_verb`.  We hydrate each CLI name with its
     matching comment here so :func:`make_resource_row` receives a
-    self-contained ``(name, comment)`` tuple per side.
+    self-contained ``(name, comment)`` tuple per side.  A pair is marked
+    ``IgnoreTest: True`` when its sink or its source is in *ignored*.
     """
     sink_lookup = dict(sink_meta)
     source_lookup = dict(source_meta)
@@ -551,6 +560,7 @@ def _matched_loopback_rows(
                 verb_name,
                 sink=(sink_name, sink_lookup[sink_name]),
                 source=(source_name, source_lookup[source_name]),
+                ignored=sink_name in ignored or source_name in ignored,
             )
         )
     return rows
@@ -563,6 +573,7 @@ def _filtered_device_rows(
     device_meta: list[tuple[str, str]],
     ignore: set[str],
     kind: str,
+    ignored: set[str] = frozenset(),
 ) -> list[dict[str, str]]:
     """Return device rows excluding names in *ignore*.
 
@@ -571,11 +582,16 @@ def _filtered_device_rows(
     side of :func:`make_resource_row` the tuple feeds into.  The
     whole ``(name, comment)`` is passed atomically so the
     ``*Device`` and ``*DeviceName`` fields stay paired by
-    construction.
+    construction.  Names in *ignored* are kept but marked
+    ``IgnoreTest: True``.
     """
     return [
         make_resource_row(
-            card_name, card_index, verb_name, **{kind: (dev, comment)}
+            card_name,
+            card_index,
+            verb_name,
+            ignored=dev in ignored,
+            **{kind: (dev, comment)},
         )
         for dev, comment in device_meta
         if dev not in ignore
@@ -597,9 +613,9 @@ def build_resource_rows(
     a pairing spec, output merges loopback rows plus filtered sinks and
     sources (same rules).
 
-    Devices matching *ignore_spec* (see :func:`is_device_ignored`) are
-    dropped before any of the above, so they appear in no sink, source or
-    loopback row.
+    Device rows carry ``IgnoreTest``: ``True`` for devices matching
+    *ignore_spec* (see :func:`is_device_ignored`), and for loopback pairs
+    whose sink or source matches it; ``False`` otherwise.
     """
     rows = []
     cards = card_manager.list_cards()
@@ -627,15 +643,16 @@ def build_resource_rows(
             continue
 
         for verb_name in verb_names:
-            sink_meta = _kept_device_meta(
-                verb_map, card_name, verb_name, UCM_TYPE_SINK, ignore_patterns
+            sink_meta = _device_meta_for_verb(
+                verb_map, verb_name, UCM_TYPE_SINK
             )
-            source_meta = _kept_device_meta(
-                verb_map,
-                card_name,
-                verb_name,
-                UCM_TYPE_SOURCE,
-                ignore_patterns,
+            source_meta = _device_meta_for_verb(
+                verb_map, verb_name, UCM_TYPE_SOURCE
+            )
+            ignored = _ignored_names(
+                sink_meta, card_name, verb_name, ignore_patterns
+            ) | _ignored_names(
+                source_meta, card_name, verb_name, ignore_patterns
             )
 
             if mode == "loopback":
@@ -654,6 +671,7 @@ def build_resource_rows(
                         pairs,
                         sink_meta,
                         source_meta,
+                        ignored,
                     )
                 )
                 continue
@@ -669,6 +687,7 @@ def build_resource_rows(
                         pairs,
                         sink_meta,
                         source_meta,
+                        ignored,
                     )
                 )
 
@@ -681,6 +700,7 @@ def build_resource_rows(
                         sink_meta,
                         sink_ignore,
                         "sink",
+                        ignored,
                     )
                 )
 
@@ -693,6 +713,7 @@ def build_resource_rows(
                         source_meta,
                         source_ignore,
                         "source",
+                        ignored,
                     )
                 )
 

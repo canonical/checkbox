@@ -142,27 +142,41 @@ class AlsaUcmTest(unittest.TestCase):
                     "SinksDeviceName": "Speaker",
                     "SourceDevice": "Mic",
                     "SourceDeviceName": "Digital Microphone",
+                    "IgnoreTest": "False",
                 }
             ],
         )
 
-    def test_ignore_drops_device_from_sinks_and_sources(self):
-        def devices(mode, ignore):
+    def test_ignore_marks_device_in_sinks_and_sources(self):
+        def ignored(mode, ignore):
             rows = alsa_ucm_test.build_resource_rows(
                 FakeCardManager(), FakeParser(), mode, None, ignore
             )
             key = "SinksDevice" if mode == "sinks" else "SourceDevice"
-            return [row[key] for row in rows]
+            return {row[key]: row["IgnoreTest"] for row in rows}
 
-        self.assertEqual(devices("sinks", "Speaker"), ["Headphones"])
-        self.assertEqual(devices("sinks", "HiFi/Head*"), ["Speaker"])
-        self.assertEqual(devices("sinks", "sofsoundwire/*/*"), [])
         self.assertEqual(
-            devices("sinks", "other/HiFi/Speaker"), ["Headphones", "Speaker"]
+            ignored("sinks", "Speaker"),
+            {"Headphones": "False", "Speaker": "True"},
         )
-        self.assertEqual(devices("sources", "Mic,SOF/Headset"), ["Headset"])
+        self.assertEqual(
+            ignored("sinks", "HiFi/Head*"),
+            {"Headphones": "True", "Speaker": "False"},
+        )
+        self.assertEqual(
+            ignored("sinks", "sofsoundwire/*/*"),
+            {"Headphones": "True", "Speaker": "True"},
+        )
+        self.assertEqual(
+            ignored("sinks", "other/HiFi/Speaker"),
+            {"Headphones": "False", "Speaker": "False"},
+        )
+        self.assertEqual(
+            ignored("sources", "Mic,SOF/Headset"),
+            {"Headset": "False", "Mic": "True"},
+        )
 
-    def test_ignore_drops_loopback_pair(self):
+    def test_ignore_marks_loopback_pair(self):
         rows = alsa_ucm_test.build_resource_rows(
             FakeCardManager(),
             FakeParser(),
@@ -172,8 +186,11 @@ class AlsaUcmTest(unittest.TestCase):
         )
 
         self.assertEqual(
-            [(r["SinksDevice"], r["SourceDevice"]) for r in rows],
-            [("Headphones", "Headset")],
+            [
+                (r["SinksDevice"], r["SourceDevice"], r["IgnoreTest"])
+                for r in rows
+            ],
+            [("Speaker", "Mic", "True"), ("Headphones", "Headset", "False")],
         )
 
     def test_parse_ignore_spec_skips_invalid_entries(self):

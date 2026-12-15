@@ -1,6 +1,6 @@
 from io import StringIO
 from pathlib import Path
-from subprocess import CompletedProcess, PIPE
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import call, patch
@@ -10,22 +10,19 @@ import bluetooth_obex_send
 PEER = "20:0B:74:59:73:5D"
 OTHER_PEER = "A0:E7:0B:83:00:49"
 IMAGE = "/test data/custom image.jpg"
+LOGGER = "bluetooth_obex_send"
 
 
 class BluetoothObexSendTests(unittest.TestCase):
     def setUp(self):
-        self.output = StringIO()
-        stdout_patch = patch("sys.stdout", self.output)
-        stdout_patch.start()
-        self.addCleanup(stdout_patch.stop)
-        run_patch = patch("bluetooth_obex_send.run", autospec=True)
-        self.run = run_patch.start()
-        self.addCleanup(run_patch.stop)
-        self.run.return_value = CompletedProcess(
-            args=[],
-            returncode=0,
-            stdout="[NEW] Device {} receiver".format(PEER),
+        self.version = "bluetoothctl: 5.72\n"
+        self.scan_output = f"[NEW] Device {PEER} receiver"
+        check_output_patch = patch(
+            "bluetooth_obex_send.check_output", autospec=True
         )
+        self.check_output = check_output_patch.start()
+        self.addCleanup(check_output_patch.stop)
+        self.check_output.side_effect = self.fake_check_output
         transfer_patch = patch(
             "bluetooth_obex_send.ObexFTPTest", autospec=True
         )
@@ -33,114 +30,105 @@ class BluetoothObexSendTests(unittest.TestCase):
         self.addCleanup(transfer_patch.stop)
         self.transfer.return_value.send.return_value = 0
 
-    def test_scan_notice_precedes_bluetoothctl(self):
-        result = self.run.return_value
+    def fake_check_output(self, command, **kwargs):
+        if command == ["bluetoothctl", "--version"]:
+            return self.version
+        return self.scan_output
 
-        def scan(*args, **kwargs):
-            self.assertIn(
-                "Scanning for available OBEX targets (up to 30 seconds)...",
-                self.output.getvalue(),
+    def obex_test(self, address):
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            result = bluetooth_obex_send.obex_test(IMAGE, address)
+        return result, "\n".join(logs.output)
+
+    def test_scan_mode_depends_on_bluez_version(self):
+        for version, mode in (
+            ("bluetoothctl: 5.53\n", "on"),
+            ("bluetoothctl: 5.63\n", "on"),
+            ("bluetoothctl: 5.64\n", "bredr"),
+            ("bluetoothctl: 5.72\n", "bredr"),
+            ("unexpected\n", "on"),
+        ):
+            with self.subTest(version=version):
+                self.version = version
+                self.assertEqual(bluetooth_obex_send.get_scan_mode(), mode)
+
+    def test_scan_uses_bounded_bluetoothctl_discovery(self):
+        self.version = "bluetoothctl: 5.53\n"
+        with self.assertLogs(LOGGER, level="INFO") as logs:
+            self.assertEqual(
+                bluetooth_obex_send.scan_available_target(), self.scan_output
             )
-            return result
-
-        self.run.side_effect = scan
-        self.assertEqual(
-            bluetooth_obex_send.scan_available_target(), result.stdout
-        )
-        self.run.assert_called_once_with(
-            ["bluetoothctl", "--timeout", "30", "scan", "bredr"],
-            stdout=PIPE,
+        self.assertIn("'scan on' (up to 30 seconds)", logs.output[0])
+        self.check_output.assert_called_with(
+            ["bluetoothctl", "--timeout", "30", "scan", "on"],
             universal_newlines=True,
         )
 
-    def test_failed_scan_does_not_transfer_to_printed_peer(self):
-        self.run.return_value.returncode = 1
-        with self.assertRaisesRegex(
-            RuntimeError, "Bluetooth discovery failed"
-        ):
-            bluetooth_obex_send.obex_test(IMAGE, PEER)
-        self.transfer.assert_not_called()
-
-    def test_missing_bluetoothctl_reports_discovery_error(self):
-        self.run.side_effect = FileNotFoundError("bluetoothctl not found")
-        with self.assertRaisesRegex(
-            RuntimeError, "Bluetooth discovery failed: bluetoothctl not found"
-        ):
+    def test_failed_scan_does_not_transfer(self):
+        self.check_output.side_effect = [
+            self.version,
+            CalledProcessError(1, "bluetoothctl"),
+        ]
+        with self.assertRaises(CalledProcessError):
             bluetooth_obex_send.obex_test(IMAGE, PEER)
         self.transfer.assert_not_called()
 
     def test_normalizes_address_and_uses_existing_transfer_api(self):
-        self.run.return_value.stdout = self.run.return_value.stdout.lower()
-        self.assertTrue(
-            bluetooth_obex_send.obex_test(IMAGE, "  " + PEER.lower() + "  ")
-        )
+        self.scan_output = self.scan_output.lower()
+        result, _ = self.obex_test("  " + PEER.lower() + "  ")
+        self.assertTrue(result)
         self.transfer.assert_called_once_with(IMAGE, PEER)
         self.transfer.return_value.send.assert_called_once_with()
 
     def test_undiscovered_peer_is_not_sent_image(self):
-        self.run.return_value.stdout = "Discovery started"
-        self.assertFalse(bluetooth_obex_send.obex_test(IMAGE, PEER))
+        self.scan_output = "Discovery started"
+        result, output = self.obex_test(PEER)
+        self.assertFalse(result)
         self.transfer.assert_not_called()
-        self.assertIn(
-            "No available BT devices found in scan.", self.output.getvalue()
-        )
+        self.assertIn("No available BT devices found in scan.", output)
 
     def test_only_discovered_configured_targets_are_listed_and_tried(self):
-        self.assertTrue(
-            bluetooth_obex_send.obex_test(
-                IMAGE, "{},{}".format(OTHER_PEER, PEER)
-            )
-        )
+        result, output = self.obex_test(f"{OTHER_PEER},{PEER}")
+        self.assertTrue(result)
         self.transfer.assert_called_once_with(IMAGE, PEER)
-        self.assertIn(
-            "Discovered configured OBEX targets: " + PEER,
-            self.output.getvalue(),
-        )
-        self.assertNotIn(OTHER_PEER, self.output.getvalue())
+        self.assertIn("Discovered configured OBEX targets: " + PEER, output)
+        self.assertNotIn(OTHER_PEER, output)
 
     def test_failed_transfer_tries_next_peer_without_rescanning(self):
-        self.run.return_value.stdout += "\n[NEW] Device " + OTHER_PEER
+        self.scan_output += "\n[NEW] Device " + OTHER_PEER
         self.transfer.return_value.send.side_effect = [1, 0]
-        self.assertTrue(
-            bluetooth_obex_send.obex_test(
-                IMAGE, "{},{}".format(PEER, OTHER_PEER)
-            )
-        )
-        self.run.assert_called_once()
+        result, output = self.obex_test(f"{PEER},{OTHER_PEER}")
+        self.assertTrue(result)
+        self.assertEqual(self.check_output.call_count, 2)
         self.assertEqual(
             self.transfer.call_args_list,
             [call(IMAGE, PEER), call(IMAGE, OTHER_PEER)],
         )
-        output = self.output.getvalue()
-        notice = "Discovered configured OBEX targets: {}, {}".format(
-            PEER, OTHER_PEER
-        )
+        notice = f"Discovered configured OBEX targets: {PEER}, {OTHER_PEER}"
         self.assertIn(notice, output)
         self.assertLess(
             output.index(notice), output.index("OBEX server BTDEVADDR:")
         )
 
     def test_transfer_oserror_tries_next_peer(self):
-        self.run.return_value.stdout += "\n[NEW] Device " + OTHER_PEER
+        self.scan_output += "\n[NEW] Device " + OTHER_PEER
         transfer = self.transfer.return_value
         self.transfer.side_effect = [OSError("image unavailable"), transfer]
-        self.assertTrue(
-            bluetooth_obex_send.obex_test(
-                IMAGE, "{},{}".format(PEER, OTHER_PEER)
-            )
-        )
-        self.assertIn("image unavailable", self.output.getvalue())
+        result, output = self.obex_test(f"{PEER},{OTHER_PEER}")
+        self.assertTrue(result)
+        self.assertIn("image unavailable", output)
         transfer.send.assert_called_once_with()
 
     def test_unsuccessful_transfer_is_not_reported_as_success(self):
-        for result in (1, None):
-            with self.subTest(result=result):
-                self.transfer.return_value.send.return_value = result
-                self.assertFalse(bluetooth_obex_send.obex_test(IMAGE, PEER))
-        self.assertIn(
-            "No available BT devices succeeded in OBEX transfer.",
-            self.output.getvalue(),
-        )
+        for send_result in (1, None):
+            with self.subTest(result=send_result):
+                self.transfer.return_value.send.return_value = send_result
+                result, output = self.obex_test(PEER)
+                self.assertFalse(result)
+                self.assertIn(
+                    "No available BT devices succeeded in OBEX transfer.",
+                    output,
+                )
 
 
 class BluetoothObexArgumentsTests(unittest.TestCase):
@@ -212,7 +200,7 @@ class BluetoothObexArgumentsTests(unittest.TestCase):
             )
 
     def test_invalid_image_stops_main_before_bluetooth_activity(self):
-        with patch("bluetooth_obex_send.run") as scan, patch(
+        with patch("bluetooth_obex_send.check_output") as scan, patch(
             "bluetooth_obex_send.ObexFTPTest"
         ) as transfer, patch(
             "sys.argv",
@@ -237,15 +225,3 @@ class BluetoothObexArgumentsTests(unittest.TestCase):
                     transfer.return_value = success
                     self.assertEqual(bluetooth_obex_send.main(), exit_status)
             transfer.assert_called_with(str(self.image), PEER)
-
-    def test_main_reports_scan_failure_without_traceback(self):
-        with patch(
-            "sys.argv", ["bluetooth_obex_send.py", PEER, str(self.image)]
-        ), patch("bluetooth_obex_send.logging.basicConfig"), patch(
-            "bluetooth_obex_send.obex_test",
-            side_effect=RuntimeError("Bluetooth discovery failed"),
-        ), patch(
-            "sys.stderr", new_callable=StringIO
-        ) as stderr:
-            self.assertEqual(bluetooth_obex_send.main(), 1)
-        self.assertEqual(stderr.getvalue(), "Bluetooth discovery failed\n")

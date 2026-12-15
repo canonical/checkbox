@@ -23,54 +23,61 @@ import re
 import sys
 
 from pathlib import Path
-from subprocess import PIPE, run
+from subprocess import check_output
 from bluetooth_test import ObexFTPTest
+
+logger = logging.getLogger(__name__)
+
+# bluetoothctl accepts "scan bredr" since BlueZ 5.64, older releases
+# (e.g. 5.53 on 20.04) only accept "scan on".
+BREDR_SCAN_MIN_VERSION = (5, 64)
+
+
+def get_scan_mode():
+    output = check_output(
+        ["bluetoothctl", "--version"], universal_newlines=True
+    )
+    match = re.search(r"(\d+)\.(\d+)", output)
+    if match and tuple(map(int, match.groups())) >= BREDR_SCAN_MIN_VERSION:
+        return "bredr"
+    return "on"
 
 
 def scan_available_target():
-    print(
-        "Scanning for available OBEX targets (up to 30 seconds)...", flush=True
+    mode = get_scan_mode()
+    logger.info(
+        f"Scanning for available OBEX targets with 'scan {mode}' "
+        "(up to 30 seconds)..."
     )
-    try:
-        discovery = run(
-            ["bluetoothctl", "--timeout", "30", "scan", "bredr"],
-            stdout=PIPE,
-            universal_newlines=True,
-        )
-        if discovery.returncode:
-            raise RuntimeError("Bluetooth discovery failed")
-        return discovery.stdout
-    except OSError as error:
-        raise RuntimeError("Bluetooth discovery failed: {}".format(error))
+    return check_output(
+        ["bluetoothctl", "--timeout", "30", "scan", mode],
+        universal_newlines=True,
+    )
 
 
 def obex_test(image, address):
-
     scan_raw_data = scan_available_target()
     addresses = [addr.strip().upper() for addr in address.split(",")]
     available_targets = [
         addr for addr in addresses if addr in scan_raw_data.upper()
     ]
     if not available_targets:
-        print("No available BT devices found in scan.")
+        logger.info("No available BT devices found in scan.")
         return False
 
-    print(
-        "Discovered configured OBEX targets: {}".format(
-            ", ".join(available_targets)
-        ),
-        flush=True,
+    logger.info(
+        f"Discovered configured OBEX targets: {', '.join(available_targets)}"
     )
     for address in available_targets:
-        print("Host:[{}]".format(address), flush=True)
+        logger.info(f"Host:[{address}]")
         try:
-            print("OBEX server BTDEVADDR:[{}]".format(address), flush=True)
+            logger.info(f"OBEX server BTDEVADDR:[{address}]")
             if ObexFTPTest(image, address).send() == 0:
                 return True
         except OSError as error:
-            print("Bluetooth test failed for [{}]: {}".format(address, error))
+            logger.error(f"Bluetooth test failed for [{address}]: {error}")
 
-    print("No available BT devices succeeded in OBEX transfer.")
+    logger.info("No available BT devices succeeded in OBEX transfer.")
     return False
 
 
@@ -98,14 +105,12 @@ def register_arguments():
                 "AA:BB:CC:DD:EE:FF format"
             )
     if not Path(args.image).is_file():
-        parser.error(
-            "image must be an existing regular file: {}".format(args.image)
-        )
+        parser.error(f"image must be an existing regular file: {args.image}")
     try:
         with open(args.image, "rb"):
             pass
     except OSError as error:
-        parser.error("image cannot be read: {}".format(error))
+        parser.error(f"image cannot be read: {error}")
     return args
 
 
@@ -116,11 +121,7 @@ def main():
         stream=sys.stdout,
         format="%(levelname)s: %(message)s",
     )
-    try:
-        return 0 if obex_test(args.image, args.btdevaddr) else 1
-    except RuntimeError as error:
-        print(error, file=sys.stderr)
-        return 1
+    return 0 if obex_test(args.image, args.btdevaddr) else 1
 
 
 if __name__ == "__main__":

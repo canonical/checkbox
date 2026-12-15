@@ -196,8 +196,11 @@ When unset:
 
 ### `ALSA_UCM_IGNORE`
 
-Optional comma-separated devices to leave out of the sink, source and
-loopback resources, so no test job is generated for them. Use it for devices
+Optional comma-separated devices to skip. The sink, source and loopback
+resources still list them, with `IgnoreTest: True`, and their test jobs are
+generated but skipped with an unmet resource requirement that names
+`IgnoreTest`, so the report shows which devices were skipped and why. Use it
+for devices
 that cannot be tested on the board, for example a digital PCM interface that
 needs an external codec on the expansion header. Each entry can be:
 
@@ -212,7 +215,7 @@ the SOF verb.
 ALSA_UCM_IGNORE=Line1,Line2
 ```
 
-A loopback pair is dropped when its sink or its source is ignored.
+A loopback pair is skipped when its sink or its source is ignored.
 
 ### `ALSA_UCM_LOOPBACK_DURATION`
 
@@ -255,6 +258,7 @@ SoundNumber: 0
 Verbs: HiFi
 SinksDevice: Speaker
 SinksDeviceName: Speaker
+IgnoreTest: False
 ```
 
 Example source output:
@@ -265,6 +269,7 @@ SoundNumber: 0
 Verbs: HiFi
 SourceDevice: Mic
 SourceDeviceName: Digital Microphone
+IgnoreTest: False
 ```
 
 Example loopback output:
@@ -277,6 +282,7 @@ SinksDevice: Speaker
 SinksDeviceName: Speaker
 SourceDevice: Mic
 SourceDeviceName: Digital Microphone
+IgnoreTest: False
 ```
 
 ## Test commands

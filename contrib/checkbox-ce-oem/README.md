@@ -228,8 +228,9 @@ id: ce-oem-audio/alsa-ucm-sinks-list, ce-oem-audio/alsa-ucm-sources-list, ce-oem
 ALSA_UCM_IGNORE={entry1},{entry2},...
 Each entry is {device}, {verb}/{device} or {card}/{verb}/{device}; every
 part may use case-sensitive shell wildcards (*, ?, [...]). Matching
-devices get no resource, so no test job; a loopback pair is dropped when
-its sink or source is ignored.
+devices get IgnoreTest: True in the resource, so their test jobs are
+skipped with that reason; a loopback pair is skipped when its sink or
+source is ignored.
 See checkbox-provider-ce-oem/units/audio/README.md.
 e.g. ALSA_UCM_IGNORE=mt8395evk/HiFi/Line1,mt8395evk/HiFi/Line2
 e.g. ALSA_UCM_IGNORE=HiFi/Line*,SOF/*

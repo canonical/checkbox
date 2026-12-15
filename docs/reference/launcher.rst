@@ -12,7 +12,8 @@ customization includes:
 * how to handle the results
 
 Each section in the launcher is optional, when not supplied, the default values
-will be used.
+will be used. To list every available option with its default value, and to
+verify your launcher, see :ref:`build_launcher_from_defaults`.
 
 This document describes Launchers version 1.
 

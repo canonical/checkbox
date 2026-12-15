@@ -324,6 +324,11 @@ not. Try to run the following command:
 
    checkbox.checkbox-cli config defaults
 
+   # This is every possible section with the default value assigned
+   [config]
+   # Name of the configuration file to look for.
+   # type: str
+   config_filename = checkbox.conf
    [launcher]
    # Version of launcher to use
    # type: int
@@ -336,7 +341,7 @@ not. Try to run the following command:
    app_version =
    # List of stock reports to use
    # type: list
-   stock_reports = ['text', 'certification', 'submission_files']
+   stock_reports = text, certification, submission_files
    # Send/generate submission report locally when using checkbox remote
    # type: bool
    local_submission = True
@@ -349,7 +354,7 @@ not. Try to run the following command:
    [test plan]
    # Constrain interactive choice to test plans matching this glob
    # type: list
-   filter = ['*']
+   filter = *
    # Select this test plan by default.
    # type: str
    unit =
@@ -358,9 +363,11 @@ not. Try to run the following command:
    forced = False
    [...]
 
-As you can see, this command prints a default launcher you can redirect to a
-file and use out of the box, pre-populated with all the default values and
-comments to explain what each configuration means.
+As you can see, this command prints every option with its default value and a
+comment that explains what each configuration means. You can redirect the
+output to a file and use it as a starting point for your own launcher, or use
+it as a reference to decide which options you want to override. For more
+details, see :ref:`build_launcher_from_defaults`.
 
 
 Wrapping up

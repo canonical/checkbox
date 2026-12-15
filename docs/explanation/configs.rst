@@ -95,7 +95,7 @@ For example, the following config file contains some global configurations at
 
   [launcher]
   session_title = My machine name
-  stock_reports = [text]
+  stock_reports = text
 
   [exporter:text]
   unit = com.canonical.plainbox::text
@@ -144,7 +144,7 @@ where the ``stock_reports`` value overrides the imported value:
    forced = True
 
    [launcher]
-   stock_reports = [text, certification, submission_files]
+   stock_reports = text, certification, submission_files
    local_submission = True
 
 The configuration value inheritance (when a config or a launcher imports
@@ -167,12 +167,16 @@ Configuration checker
 The values resolution order and the fact that configurations can be stored in
 so many different places may bring confusion when running Checkbox.
 
-Fortunately, the ``check-config`` command will list:
+Fortunately, the ``check-config`` command (also available as
+``config check``) will list:
 
 - all the configuration files being used
 - for each section, the configured parameters being used
 - the origin of each of these customized parameters
 - an overall status report
+
+For a step-by-step guide on writing a launcher and verifying it, see
+:ref:`build_launcher_from_defaults`.
 
 For example:
 

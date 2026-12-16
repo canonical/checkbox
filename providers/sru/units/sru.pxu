@@ -89,6 +89,8 @@ exclude:
     installer_debug.gz
     stress/cpu_stress_ng_test
     stress/cpu_hotplug_stress_ng_test
+    stress/store_and_disable_watchdog
+    stress/restore_watchdog
     stress/memory_stress_ng
     audio/valid-sof-firmware-sig
     miscellanea/check_prerelease
@@ -153,6 +155,8 @@ exclude:
     installer_debug.gz
     stress/cpu_stress_ng_test
     stress/cpu_hotplug_stress_ng_test
+    stress/store_and_disable_watchdog
+    stress/restore_watchdog
     stress/memory_stress_ng
     audio/valid-sof-firmware-sig
     miscellanea/check_prerelease

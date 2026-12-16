@@ -750,7 +750,8 @@ class Launcher(MainLoopStage, ReportsStage):
     def _save_manifest(self, interactive):
         manifest_repr = self.sa.get_manifest_repr()
         if not manifest_repr:
-            _logger.info("Skipping saving of the manifest")
+            # still save the manifest values from the launcher, if any
+            self.sa.save_manifest({})
             return
 
         if interactive and ManifestBrowser.has_visible_manifests(

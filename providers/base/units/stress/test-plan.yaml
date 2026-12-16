@@ -111,10 +111,13 @@ name: Stress NG tests (automated)
 description: Stress NG tests (automated)
 include:
   - stress/store_and_change_oomd_config
+  - stress/store_and_disable_watchdog
   - stress/cpu_stress_ng_test:
       certification-status: blocker
+  - stress/cpu_hotplug_stress_ng_test
   - stress/memory_stress_ng:
       certification-status: blocker
+  - stress/restore_watchdog
   - stress/restore_oomd_config
 ---
 id: stress-warmboot-coldboot-automated
@@ -304,6 +307,7 @@ include:
   - stress/store_and_disable_watchdog
   - stress/stress-ng-test-for-stressor-stressor-user
   - stress/stress-ng-test-for-stressor-stressor-root
+  - stress/cpu_hotplug_stress_ng_test
   - disk/disk_stress_ng_name
   - stress/restore_watchdog
 bootstrap_include:

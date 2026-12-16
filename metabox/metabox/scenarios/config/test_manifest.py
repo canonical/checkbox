@@ -20,11 +20,13 @@ from importlib.resources import read_text
 from metabox.core.actions import (
     AssertPrinted,
     AssertNotPrinted,
+    AssertRetCode,
     Expect,
     Start,
     Put,
     Send,
     MkTree,
+    RunCmd,
 )
 from metabox.core.scenario import Scenario
 from metabox.core.utils import tag
@@ -32,6 +34,19 @@ from metabox.core.utils import tag
 from .config_files import test_manifest
 
 conf_wrong = read_text(test_manifest, "wrong.json")
+
+MANIFEST_PATH = "/var/tmp/checkbox-ng/machine-manifest.json"
+
+
+def assert_manifest_saved(manifest_id, value):
+    """
+    Check that the manifest file on disk (on the agent in remote mode)
+    contains the given manifest entry set to the given value.
+    """
+    pattern = '^\\s*"{}": {},?$'.format(manifest_id, value)
+    return RunCmd(
+        "grep -E '{}' {}".format(pattern, MANIFEST_PATH), target="agent"
+    )
 
 
 @tag("manifest", "normal_user")
@@ -211,4 +226,97 @@ class ManifestConfigPrecedenceManual(Scenario):
         Expect("job passed"),
         Expect("job passed"),
         Expect("Test the resolution order of the manifest"),
+    ]
+
+
+@tag("manifest", "normal_user")
+class ManifestLauncherSavedToDisk(Scenario):
+    """
+    Manifest values set in the launcher are saved to machine-manifest.json,
+    even if no job in the selected test plan requires them.
+    """
+
+    launcher = textwrap.dedent("""
+        [launcher]
+        launcher_version = 1
+        stock_reports = text
+        [test plan]
+        unit = 2021.com.canonical.certification::config-automated
+        forced = yes
+        [test selection]
+        forced = yes
+        [manifest]
+        2021.com.canonical.certification::manifest_location = 42
+    """)
+
+    steps = [
+        Start(),
+        AssertRetCode(0),
+        assert_manifest_saved(
+            "2021.com.canonical.certification::manifest_location", 42
+        ),
+    ]
+
+
+@tag("manifest", "normal_user")
+class ManifestConfigLocalHomeSavedToDisk(Scenario):
+    """
+    Manifest values set in ~/.config/checkbox.conf are saved to
+    machine-manifest.json, even if no job in the selected test plan
+    requires them.
+    """
+
+    modes = ["local"]
+    checkbox_conf = read_text(test_manifest, "checkbox_home_dir.conf")
+    launcher = textwrap.dedent("""
+        [launcher]
+        launcher_version = 1
+        stock_reports = text
+        [test plan]
+        unit = 2021.com.canonical.certification::config-automated
+        forced = yes
+        [test selection]
+        forced = yes
+    """)
+
+    steps = [
+        MkTree("/home/ubuntu/.config/"),
+        Put("/home/ubuntu/.config/checkbox.conf", checkbox_conf),
+        Start(),
+        AssertRetCode(0),
+        assert_manifest_saved(
+            "2021.com.canonical.certification::manifest_location", 7
+        ),
+    ]
+
+
+@tag("manifest", "normal_user")
+class ManifestConfigRemoteHomeSavedToDisk(Scenario):
+    """
+    Manifest values set in the agent's ~/.config/checkbox.conf are saved to
+    the agent's machine-manifest.json, even if no job in the selected test
+    plan requires them.
+    """
+
+    modes = ["remote"]
+    checkbox_conf = read_text(test_manifest, "checkbox_home_dir.conf")
+    launcher = textwrap.dedent("""
+        [launcher]
+        launcher_version = 1
+        stock_reports = text
+        [test plan]
+        unit = 2021.com.canonical.certification::config-automated
+        forced = yes
+        [test selection]
+        forced = yes
+    """)
+
+    steps = [
+        MkTree("/root/.config/", privileged=True, target="agent"),
+        Put("/root/.config/checkbox.conf", checkbox_conf, target="agent"),
+        Start(),
+        AssertRetCode(0),
+        assert_manifest_saved(
+            "2021.com.canonical.certification::manifest_location", 7
+        ),
     ]

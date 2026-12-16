@@ -51,7 +51,7 @@ def run_with_retry(
     delay: float,
     *args: "P.args",
     **kwargs: "P.kwargs",
-):
+) -> "R":
     """
     Run the f function. If it fails, retry for up to max_attempts times, adding
     a backoff and a jitter on top of a delay (in seconds). If none of the runs
@@ -114,6 +114,12 @@ def run_with_retry(
             sys.stdout.flush()
             time.sleep(total_delay)
 
+    # makes the type checker happy without changing the loop
+    # without this the inferred rtype is R | None
+    # but it should be R
+    # because the last loop will guarantee either return or exception
+    raise AssertionError("Unreachable")  # pragma: no cover
+
 
 def retry(max_attempts: int, delay: float):
     """
@@ -128,7 +134,7 @@ def retry(max_attempts: int, delay: float):
         @functools.wraps(f)
         # after 3.12:
         # def _f(*args: P.args, **kwargs: P.kwargs):
-        def _f(*args: "P.args", **kwargs: "P.kwargs"):
+        def _f(*args: "P.args", **kwargs: "P.kwargs") -> "R":
             return run_with_retry(f, max_attempts, delay, *args, **kwargs)
 
         return _f

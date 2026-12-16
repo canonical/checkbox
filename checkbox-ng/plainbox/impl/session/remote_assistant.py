@@ -527,8 +527,8 @@ class RemoteSessionAssistant:
         RemoteSessionStates.Interacting, RemoteSessionStates.TestsSelected
     )
     def rerun_job(self, job_id, result):
-        if result.outcome == IJobResult.OUTCOME_UNDECIDED:
-            result = result.get_builder(outcome=pod.UNSET).get_result()
+        # A requested rerun or rejected skip still needs an operator decision.
+        result = result.get_builder(outcome=pod.UNSET).get_result()
         self._sa.use_job_result(job_id, result)
         self.session_change_lock.acquire(blocking=False)
         self.session_change_lock.release()

@@ -42,7 +42,7 @@ if TYPE_CHECKING:
 
 # the correct way to do this after 3.12 is
 # def run_with_retry[**P, R](
-#    f: "Callable[P, R]", max_attempts: int, delay: float, 
+#    f: "Callable[P, R]", max_attempts: int, delay: float,
 #    *args: P.args, **kwargs: P.kwargs
 # ) -> R:
 def run_with_retry(

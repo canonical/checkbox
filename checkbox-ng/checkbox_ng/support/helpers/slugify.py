@@ -17,6 +17,15 @@
 # along with Checkbox.  If not, see <http://www.gnu.org/licenses/>.
 
 import string
+from typing import overload
+
+
+@overload
+def slugify(_string: str) -> str: ...
+
+
+@overload
+def slugify(_string: None) -> None: ...
 
 
 def slugify(_string: "str | None") -> "str | None":

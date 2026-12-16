@@ -33,7 +33,7 @@ def slugify(_string: "str | None") -> "str | None":
     Slugify a string
 
     Transform any string to one that can be used in filenames and Python
-    identifers.
+    identifiers.
     """
     if not _string:
         return _string

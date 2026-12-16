@@ -28,7 +28,7 @@ import random
 import sys
 import time
 from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 if TYPE_CHECKING:
@@ -42,7 +42,8 @@ if TYPE_CHECKING:
 
 # the correct way to do this after 3.12 is
 # def run_with_retry[**P, R](
-#    f: "Callable[P, R]", max_attempts: int, delay: float, *args: P.args, **kwargs: P.kwargs
+#    f: "Callable[P, R]", max_attempts: int, delay: float, 
+#    *args: P.args, **kwargs: P.kwargs
 # ) -> R:
 def run_with_retry(
     f: "Callable[P, R]",

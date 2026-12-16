@@ -147,6 +147,40 @@ class UnifiedRunnerTests(TestCase):
     @mock.patch("shutil.which")
     @mock.patch("plainbox.impl.execution.get_execution_environment")
     @mock.patch("plainbox.impl.execution.on_ubuntucore")
+    @mock.patch("plainbox.impl.execution.getpass.getuser")
+    def test_get_execution_command_systemd_unit_none_target_user(
+        self,
+        mock_getuser,
+        mock_on_ubuntucore,
+        mock_get_diff_env,
+        mock_shutil_which,
+        mock_temp_file,
+        mock_chmod,
+    ):
+        job = mock.Mock(shell="bash", command="test_command")
+        mock_on_ubuntucore.return_value = False
+        mock_get_diff_env.return_value = {"TEST_VAR": "test_value"}
+        mock_shutil_which.return_value = "/usr/bin/plz-run"
+        mock_getuser.return_value = "root"
+
+        mock_file = mock.MagicMock()
+        mock_file.name = "/var/tmp/job_command_test.sh"
+        mock_temp_file().__enter__.return_value = mock_file
+
+        with get_execution_command_systemd_unit(
+            job, {}, "test_session", "/tmp/nest", None, None
+        ) as result:
+            result = " ".join(result)
+
+        self.assertIn("-g root", result)
+        self.assertIn("-u root", result)
+        self.assertNotIn("None", result)
+
+    @mock.patch("os.chmod")
+    @mock.patch("tempfile.NamedTemporaryFile")
+    @mock.patch("shutil.which")
+    @mock.patch("plainbox.impl.execution.get_execution_environment")
+    @mock.patch("plainbox.impl.execution.on_ubuntucore")
     @mock.patch("plainbox.impl.execution.get_snap_base")
     @mock.patch("plainbox.impl.execution.get_checkbox_runtime_path")
     @mock.patch("os.getenv")

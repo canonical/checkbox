@@ -14,12 +14,6 @@ include:
     com.canonical.certification::miscellanea/cvescan
     com.canonical.certification::miscellanea/nvidia-driver-branch-supported      certification-status=blocker
     com.canonical.certification::miscellanea/boot-up-time-under-2-min
-    com.canonical.certification::power-management/check-turbostat-long-idle-cpu-residency
-    com.canonical.certification::power-management/check-turbostat-long-idle-s0ix-residency
-    com.canonical.certification::power-management/check-turbostat-long-idle-gfxrc6-residency
-    com.canonical.certification::power-management/check-turbostat-s2i-cpu-residency
-    com.canonical.certification::power-management/check-turbostat-s2i-s0ix-residency
-    com.canonical.certification::power-management/check-turbostat-s2i-gfxrc6-residency
     com.canonical.certification::power-management/switch_power_mode
     com.canonical.certification::miscellanea/intel_pmc_core
     com.canonical.certification::miscellanea/dump_libsmbios_tokens

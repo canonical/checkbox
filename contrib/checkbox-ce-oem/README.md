@@ -134,6 +134,7 @@ INTERRUPTS_BUTTONS={name1} {name2} ... or {name 1}|{name 2}|...
 Button {name} under "/proc/interrupts"
 e.g. INTERRUPTS_BUTTONS=s1 s2
 e.g. INTERRUPTS_BUTTONS=s1 button|s2 button
+If the value contains a "|", names are split by "|" only.
 
 id: ce-oem-mtd/check-total-numbers
 TOTAL_MTD_NUM = {numbers}

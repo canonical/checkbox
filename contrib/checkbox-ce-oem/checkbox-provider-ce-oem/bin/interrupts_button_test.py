@@ -1,201 +1,139 @@
 #!/usr/bin/env python3
 """
-A script to monitor interrupts, verify IRQ CPU affinity, and test
-interrupt triggers via manual sysfs interaction.
+Test a button that raises an interrupt by watching /proc/interrupts.
+
+The button passes if the count of any IRQ with the button's name grows on
+any CPU while the user presses it. Every CPU column is checked because an
+IRQ can be routed to any CPU (smp_affinity, irqbalance), not only CPU0.
 """
 
 import argparse
-import time
-import os
-import sys
 import logging
-import copy
-from typing import List, Dict
+import sys
+import time
+from typing import NamedTuple
 
-# Define paths and constants
 PROC_INTERRUPTS = "/proc/interrupts"
 TEST_TIMEOUT = 30
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-    datefmt="%Y-%m-%d %H:%M:%S",
-)
+POLL_INTERVAL = 1
 
 
-class InterruptsTest:
+class IrqLine(NamedTuple):
+    # Per-CPU interrupt count, keyed by the header name, e.g. "CPU0"
+    counts: "dict[str, int]"
+    # Everything after the counts: chip, hwirq, trigger and device name
+    description: str
+
+
+def parse_interrupts(text: str) -> "dict[str, IrqLine]":
     """
-    This class finds IRQs for a device, gets their CPU affinities,
-    and runs a test by monitoring for an increase in interrupt counts.
-    It is designed to handle devices that may use multiple IRQ numbers.
+    Parse the content of /proc/interrupts, keyed by IRQ ("135", "IPI0").
+
+    The CPU columns come from the header line, as offline CPUs have no
+    column. Lines with fewer counts than CPUs (e.g. "ERR:") are kept.
+
+    >>> irqs = parse_interrupts(
+    ...     "      CPU0  CPU2\\n"
+    ...     " 135:    1     2  gpio-keys  5 Edge  service button\\n"
+    ...     "ERR:     0\\n"
+    ... )
+    >>> irqs["135"]
+    IrqLine(counts={'CPU0': 1, 'CPU2': 2}, \
+description='gpio-keys 5 Edge service button')
+    >>> irqs["ERR"]
+    IrqLine(counts={'CPU0': 0}, description='')
     """
+    lines = text.splitlines()
+    if not lines:
+        return {}
+    cpus = lines[0].split()
+    irqs: "dict[str, IrqLine]" = {}
+    for line in lines[1:]:
+        parts = line.split()
+        if not parts or not parts[0].endswith(":"):
+            continue
+        counts: "dict[str, int]" = {}
+        for cpu, token in zip(cpus, parts[1:]):
+            if not token.isdigit():
+                break
+            counts[cpu] = int(token)
+        description = " ".join(parts[1 + len(counts) :])
+        irqs[parts[0][:-1]] = IrqLine(counts, description)
+    return irqs
 
-    def __init__(self, irq_name: str):
-        """
-        Args:
-            irq_name: The name of the interrupt source (e.g., 'test-keys').
-        """
-        self.irq_name = irq_name
-        # It maps each IRQ number to its list of target CPUs.
-        # Example: {35: [0, 1], 36: [2, 3]}
-        self.irq_numbers = {}
-        self.num_cpus = os.cpu_count()
-        self.affected_cpu = {}
 
-    def _get_irq_numbers_counts(self) -> Dict[int, List]:
-        """
-        Finds all IRQ numbers for the given device name.
+def read_interrupts() -> "dict[str, IrqLine]":
+    with open(PROC_INTERRUPTS) as f:
+        return parse_interrupts(f.read())
 
-        Returns:
-            True if at least one IRQ number was found, False otherwise.
-        """
-        logging.info(
-            "Searching for IRQ name '%s' in %s...",
-            self.irq_name,
-            PROC_INTERRUPTS,
+
+def find_irqs(name: str, irqs: "dict[str, IrqLine]") -> "dict[str, IrqLine]":
+    """
+    Return the IRQs whose description contains name as whole words.
+
+    >>> irqs = parse_interrupts(
+    ...     "    CPU0\\n"
+    ...     " 1:   0  gpio-keys 1 Edge s1\\n"
+    ...     "10:   0  gpio-keys 2 Edge s10\\n"
+    ...     "11:   0  gpio-keys 3 Edge service button\\n"
+    ... )
+    >>> sorted(find_irqs("s1", irqs))
+    ['1']
+    >>> sorted(find_irqs("service  button", irqs))
+    ['11']
+    """
+    needle = " {} ".format(" ".join(name.split()))
+    return {
+        irq: line
+        for irq, line in irqs.items()
+        if needle in " {} ".format(line.description)
+    }
+
+
+def detect_interrupt(
+    name: str, timeout: float = TEST_TIMEOUT, interval: float = POLL_INTERVAL
+) -> None:
+    """
+    Wait until an IRQ named name counts up on any CPU.
+
+    Raises SystemExit if no such IRQ exists or none fires before timeout.
+    """
+    initial = find_irqs(name, read_interrupts())
+    if not initial:
+        raise SystemExit(
+            "No IRQ named '{}' found in {}".format(name, PROC_INTERRUPTS)
         )
-        """
-        Following logic will mapping self.irq_numbers with initial_counts_map
-        initial_counts_map is a mapping of IRQ and the interrupt count of
-        all CPUs
-        initial_counts_map = { 132: [0, 0, 0, 0],
-                               144: [2, 0, 4, 0] }
-        """
-        with open(PROC_INTERRUPTS, "r") as f:
-            for line in f:
-                if self.irq_name in line:
-                    parts = line.strip().split()
-                    # looking for irq_number for matching irq_name
-                    irq_str = parts[0].strip().replace(":", "")
-                    # Get max CPU index. The index start from 0.
-                    max_idx = self.num_cpus + 1
-                    # Get interrupts count for each CPU.
-                    counts = [
-                        int(p) for p in parts[1 : max_idx + 1] if p.isdigit()
-                    ]
-                    if irq_str.isdigit():
-                        # Append every found IRQ number
-                        self.irq_numbers[(int(irq_str))] = counts
-                    else:
-                        # Handle non-numeric IRQs (IPIs)
-                        self.irq_numbers[irq_str] = counts
+    for irq, line in sorted(initial.items()):
+        logging.info("IRQ %s (%s): %s", irq, line.description, line.counts)
 
-        if not self.irq_numbers:
-            logging.error(
-                "Could not find any IRQ associated with %s.", self.irq_name
-            )
-
-        return self.irq_numbers
-
-    def _get_smp_affinities(self) -> Dict[int, List]:
-        """
-        Gets the list of CPU cores for each IRQ's affinity.
-        IPIs do not have smp_affinity files, so we treat it as all CPUs.
-
-        Returns:
-            True if affinities were determined for all IRQs, False otherwise.
-        """
-        for irq in self.irq_numbers.keys():
-            affinity_file = "/proc/irq/{}/smp_affinity".format(irq)
-            try:
-                with open(affinity_file, "r") as f:
-                    affinity_hex = f.read().strip()
-            except FileNotFoundError:
-                # If smp_affinity file is not found, assume all CPUs are
-                # affected.
-                affinity_hex = "f" * (
-                    self.num_cpus // 4 + 1
-                )  # Max possible hex for all CPUs
-
-                """
-                The value in smp_affinity is the hex as a bitmask
-                for the supported CPUs. For examples:
-                The value in smp_affinity is 3, that makes the value
-                of mask in binary is 0011. 0011 is mean the IRQ support
-                CPU 0 and 1.
-
-                Refer to https://docs.kernel.org/core-api/irq/irq-affinity.html
-                for more detail.
-                affected_cpus will be a list include the affected cpu core for
-                the irq.
-                """
-                affinity_mask = int(affinity_hex, 16)
-                affected_cpus = {
-                    cpu
-                    for cpu in range(self.num_cpus)
-                    if (affinity_mask >> cpu) & 1
-                }
-                logging.info(
-                    "IRQ %s affinity mask '%s' targets CPU(s): %s",
-                    irq,
-                    affinity_hex,
-                    affected_cpus,
-                )
-                self.affected_cpu[irq] = affected_cpus
-            except Exception as e:
-                raise SystemError(
-                    "Error reading smp_affinity for IRQ %d: %s", irq, e
-                )
-        return self.affected_cpu
-
-    def run_test(self) -> bool:
-        """
-        Executes the full interrupt test. It succeeds if any of the monitored
-        IRQs shows an increased interrupt count on any of its target CPUs.
-
-        Returns:
-            True if an interrupt was detected, False otherwise.
-        """
-
-        """
-        Store initial counts for all monitored IRQs
-        initial_counts = { IRQ_number1: [cpu0_count, cpu1_count, ...],
-                           IRQ_number2: [cpu0_count, cpu1_count, ...] }
-        """
-        initial_counts = copy.deepcopy(self._get_irq_numbers_counts())
-        if not initial_counts:
-            raise RuntimeError(
-                "Could not find IRQs for '{}'.".format(self.irq_name)
-            )
-        affected_cpus = self._get_smp_affinities()
-        logging.info("Initial interrupt counts on target CPUs:")
-        for irq, cpus in initial_counts.items():
-            logging.info("IRQ %s, CPU counts %s", irq, cpus)
-
-        logging.info(
-            "Monitoring for interrupt activity for %d seconds...",
-            TEST_TIMEOUT,
+    logging.info(
+        "Press and release the '%s' button within %d seconds.",
+        name,
+        timeout,
+    )
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        time.sleep(interval)
+        current = read_interrupts()
+        for irq, before in sorted(initial.items()):
+            after = current.get(irq)
+            if after is None:
+                continue
+            for cpu, count in sorted(after.counts.items()):
+                if count > before.counts.get(cpu, count):
+                    logging.info(
+                        "Interrupt detected on IRQ %s (%s): %d -> %d",
+                        irq,
+                        cpu,
+                        before.counts[cpu],
+                        count,
+                    )
+                    return
+    raise SystemExit(
+        "No interrupt detected for '{}' within {} seconds".format(
+            name, timeout
         )
-        for _ in range(TEST_TIMEOUT):
-            current_counts = self._get_irq_numbers_counts()
-            if not current_counts:
-                continue  # Skip if we failed to read counts
-            # Compare current counts to initial counts
-            # If any target CPU shows an increase, the test passes
-            for irq_num in current_counts.keys():
-                # Check if there is any change in interrupt counts
-                if current_counts[irq_num] != initial_counts[irq_num]:
-                    for index, value in enumerate(current_counts[irq_num]):
-                        if value > initial_counts[irq_num][index]:
-                            if index in affected_cpus.get(irq_num, []):
-                                logging.info(
-                                    "SUCCESS: Interrupt detected on IRQ %s!",
-                                    irq_num,
-                                )
-                                logging.info(
-                                    "Initial count: %s, Final count: %s",
-                                    initial_counts,
-                                    current_counts,
-                                )
-                                return True
-            time.sleep(3)
-
-        logging.error(
-            "TEST FAILED: No interrupt activity detected on any "
-            "monitored IRQ/CPU pair for %s.",
-            self.irq_name,
-        )
-        return False
+    )
 
 
 def dump_resources(interrupt_buttons: str) -> None:
@@ -203,7 +141,8 @@ def dump_resources(interrupt_buttons: str) -> None:
     Print one resource record per button name.
 
     Names are separated by "|" if the string contains one, else by
-    whitespace. Empty and duplicate names are dropped.
+    whitespace. Empty and duplicate names are dropped. Raises SystemExit
+    if no name is given.
 
     >>> dump_resources("s1  s2 s1 ")
     name: s1
@@ -215,72 +154,63 @@ def dump_resources(interrupt_buttons: str) -> None:
     <BLANKLINE>
     name: s2 button
     <BLANKLINE>
-    >>> dump_resources("")
     """
     delimiter = "|" if "|" in interrupt_buttons else None
-    seen = set()
+    names: "list[str]" = []
     for record in interrupt_buttons.split(delimiter):
         # Collapse inner whitespace, newlines would break RFC822 output
         name = " ".join(record.split())
-        if name and name not in seen:
-            seen.add(name)
-            print("name: {}\n".format(name))
+        if name and name not in names:
+            names.append(name)
+    if not names:
+        raise SystemExit("INTERRUPTS_BUTTONS is not set or empty")
+    for name in names:
+        print("name: {}\n".format(name))
 
 
-def parse_arguments() -> argparse.Namespace:
+def parse_arguments(argv: "list[str] | None" = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
-        description=(
-            "Monitor interrupts, verify IRQ CPU affinity "
-            "for testing a interrupts button."
-        ),
-        formatter_class=argparse.RawTextHelpFormatter,
+        description="Test buttons that raise an interrupt."
     )
-    parser.add_argument(
+    subparsers = parser.add_subparsers(dest="command")
+    subparsers.required = True
+
+    detect = subparsers.add_parser(
+        "detect", help="Wait for the button's interrupt to fire."
+    )
+    detect.add_argument(
         "--name",
-        type=str,
-        help=(
-            "The name of the interrupt source (e.g., 'test-keys') "
-            "to find in /proc/interrupts. "
-        ),
+        required=True,
+        help="Device name of the IRQ in /proc/interrupts, e.g. 'gpio-keys'.",
     )
-    parser.add_argument(
-        "--dump-resources",
-        type=str,
-        help="A string of interrupt button names to generate resources for.",
+    detect.add_argument(
+        "--timeout",
+        type=int,
+        default=TEST_TIMEOUT,
+        help="Seconds to wait for the interrupt (default: %(default)s).",
     )
 
-    args = parser.parse_args()
-    return args
+    dump = subparsers.add_parser(
+        "dump-resources", help="Print a resource record per button name."
+    )
+    dump.add_argument(
+        "--buttons",
+        required=True,
+        help="Button names separated by spaces, or by '|' if any has one.",
+    )
+    return parser.parse_args(argv)
 
 
-def main():
-    """Main function to orchestrate the interrupt test."""
+def main(argv: "list[str] | None" = None) -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(message)s", stream=sys.stdout
     )
-
-    args = parse_arguments()
-
-    if args.dump_resources is not None:
-        dump_resources(args.dump_resources)
-        sys.exit(0)
-
-    if not args.name:
-        logging.error("The --name argument is required to run the test.")
-        sys.exit(1)
-
-    if os.geteuid() != 0:
-        logging.error(
-            "This script needs root privileges to access sysfs and /proc."
-        )
-        sys.exit(1)
-
-    button_test = InterruptsTest(irq_name=args.name)
-    if button_test.run_test():
-        logging.info("Button Test for '%s' PASSED!", args.name)
+    args = parse_arguments(argv)
+    if args.command == "dump-resources":
+        dump_resources(args.buttons)
     else:
-        logging.error("Button Test for '%s' FAILED!", args.name)
-        sys.exit(1)
+        detect_interrupt(args.name, args.timeout)
+        logging.info("Button test for '%s' passed", args.name)
 
 
 if __name__ == "__main__":

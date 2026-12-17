@@ -1,0 +1,79 @@
+unit: template
+template-resource: graphics_card
+template-unit: job
+template-id: graphics/index_kernel_driver_bound_product_slug
+template-summary: Check that a kernel driver is bound to each GPU
+id: graphics/{index}_kernel_driver_bound_{product_slug}
+category_id: com.canonical.plainbox::graphics
+plugin: shell
+user: root
+flags:
+  - also-after-suspend
+summary: Check that a kernel driver is bound to {vendor} {product}
+purpose: |
+  {vendor} {product} ({pci_device_name}) should be bound to a kernel
+  driver that can drive it. A GPU without a driver usually means the
+  driver is missing or failed to probe it. A GPU bound to a placeholder
+  driver such as vfio-pci or pci-stub is unusable by the system. On
+  failure, the job lists the kernel modules that support the GPU and the
+  kernel log messages about it.
+command: gpu_driver_bound.py --path "{path}"
+estimated_duration: 1s
+---
+unit: job
+id: graphics/nvidia_module_signed
+category_id: com.canonical.plainbox::graphics
+plugin: shell
+requires:
+  - graphics_card.driver == 'nvidia'
+summary: Check that the nvidia kernel module is signed by Canonical
+purpose: |
+  The nvidia kernel module should come from the prebuilt
+  linux-modules-nvidia-* packages signed by Canonical, so it loads with
+  Secure Boot enabled. A module built by DKMS is not signed by Canonical.
+command: nvidia_driver_check.py module-signed
+estimated_duration: 1s
+---
+unit: template
+template-resource: graphics_card
+template-filter:
+  - graphics_card.vendor_id == '4318' # Only for NVIDIA GPUs
+template-unit: job
+template-id: graphics/index_nvidia_driver_available_product_slug
+template-summary: Check that Ubuntu ships an nvidia-driver package for the GPU
+id: graphics/{index}_nvidia_driver_available_{product_slug}
+category_id: com.canonical.plainbox::graphics
+plugin: shell
+requires:
+  - package.name == 'ubuntu-drivers-common'
+summary: Check that Ubuntu ships an nvidia-driver package for {vendor} {product}
+purpose: |
+  The modalias of {product} ({pci_device_name}) should be listed by at
+  least one nvidia-driver package, so ubuntu-drivers can offer and install
+  a driver for it.
+command: nvidia_driver_check.py driver-available --path "{path}"
+estimated_duration: 10s
+---
+unit: template
+template-resource: graphics_card
+template-filter:
+  - graphics_card.driver == 'nvidia'
+template-unit: job
+template-id: graphics/index_nvidia_runtime_pm_product_slug
+template-summary: Check that the NVIDIA GPU runtime suspends when idle
+id: graphics/{index}_nvidia_runtime_pm_{product_slug}
+category_id: com.canonical.plainbox::graphics
+plugin: shell
+user: root
+flags:
+  - also-after-suspend
+summary: Check that {vendor} {product} runtime suspends (RTD3) when idle
+purpose: |
+  When the nvidia driver enables runtime D3 for {product}
+  ({pci_device_name}) and it is not the boot VGA device, the idle GPU
+  should reach the runtime suspended state in PRIME on-demand mode. The
+  job passes without testing when the driver doesn't enable runtime D3
+  for the GPU, when the GPU is the boot VGA device, or when PRIME is not
+  in on-demand mode.
+command: nvidia_driver_check.py runtime-pm --path "{path}"
+estimated_duration: 60s

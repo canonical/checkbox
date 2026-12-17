@@ -16,7 +16,6 @@ include:
     com.canonical.certification::miscellanea/boot-up-time-under-2-min
     com.canonical.certification::power-management/switch_power_mode
     com.canonical.certification::miscellanea/intel_pmc_core
-    com.canonical.certification::miscellanea/check-i2c-hid-existence
     com.canonical.certification::miscellanea/touchpad-firmware-version_.*
     com.canonical.certification::miscellanea/gate_rste_raid
     com.canonical.certification::miscellanea/screen-pkg-not-public

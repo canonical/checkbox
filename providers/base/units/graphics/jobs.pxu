@@ -137,6 +137,7 @@ flags: also-after-suspend
 plugin: user-interact-verify
 category_id: com.canonical.plainbox::graphics
 requires:
+ desktop_session.desktop_session == 'True'
  device.category == 'VIDEO'
 command:
    graphics_max_resolution.py
@@ -156,6 +157,7 @@ flags: also-after-suspend
 plugin: user-interact-verify
 category_id: com.canonical.plainbox::graphics
 requires:
+ desktop_session.desktop_session == 'True'
  device.category == 'VIDEO'
 command:
    graphics_max_resolution.py
@@ -208,6 +210,7 @@ flags: also-after-suspend
 plugin: user-interact-verify
 category_id: com.canonical.plainbox::graphics
 requires:
+ desktop_session.desktop_session == 'True'
  package.name == 'xorg'
  executable.name == 'gst-launch-1.0'
 command:
@@ -228,6 +231,7 @@ environ: XDG_SESSION_TYPE
 plugin: user-interact-verify
 category_id: com.canonical.plainbox::graphics
 requires:
+ desktop_session.desktop_session == 'True'
  executable.name == 'gst-launch-1.0'
 command:
  # No GPU args -> keep the default GPU and restore XDG_SESSION_TYPE
@@ -260,6 +264,8 @@ id: graphics/{index}_cycle_resolution_{product_slug}
 template-id: graphics/index_cycle_resolution_product_slug
 flags: also-after-suspend
 environ: XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+requires:
+ desktop_session.desktop_session == 'True'
 command:
  # shellcheck disable=SC1091
  source graphics_env.sh {driver} {index}
@@ -284,6 +290,8 @@ category_id: com.canonical.plainbox::graphics
 id: graphics/cycle_resolution_primary
 flags: also-after-suspend
 environ: XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+requires:
+ desktop_session.desktop_session == 'True'
 command:
  # shellcheck disable=SC1091
  if [[ $XDG_CURRENT_DESKTOP == *"GNOME"* ]]
@@ -311,6 +319,8 @@ id: graphics/{index}_rotation_{product_slug}
 template-id: graphics/index_rotation_product_slug
 flags: also-after-suspend
 environ: XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+requires:
+ desktop_session.desktop_session == 'True'
 command:
  # shellcheck disable=SC1091
  source graphics_env.sh {driver} {index}
@@ -336,6 +346,8 @@ category_id: com.canonical.plainbox::graphics
 id: graphics/rotation_primary
 flags: also-after-suspend
 environ: XDG_SESSION_TYPE XDG_CURRENT_DESKTOP
+requires:
+ desktop_session.desktop_session == 'True'
 command:
  # shellcheck disable=SC1091
  if [[ $XDG_CURRENT_DESKTOP == *"GNOME"* ]]
@@ -499,6 +511,7 @@ template-id: graphics/index_valid_glxgears_product_slug
 group: graphic_glxgears
 flags: also-after-suspend
 requires:
+    desktop_session.desktop_session == 'True'
     executable.name == 'glxgears'
     dmi.display_type == "integrated"
 user: root
@@ -552,6 +565,7 @@ template-id: graphics/index_valid_glxgears_fullscreen_product_slug
 group: graphic_glxgears
 flags: also-after-suspend
 requires:
+    desktop_session.desktop_session == 'True'
     executable.name == 'glxgears'
     dmi.display_type == "integrated"
 user: root
@@ -611,6 +625,7 @@ group: graphic_glxgears
 flags: also-after-suspend
 user: root
 requires:
+    desktop_session.desktop_session == 'True'
     executable.name == 'glxgears'
     dmi.sane_product == "non-portable"
 command:
@@ -633,6 +648,7 @@ group: graphic_glxgears
 flags: also-after-suspend
 user: root
 requires:
+    desktop_session.desktop_session == 'True'
     executable.name == 'glxgears'
     dmi.sane_product == "non-portable"
 command:

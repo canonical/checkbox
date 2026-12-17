@@ -105,6 +105,42 @@ def turn_down_nm_connections():
     print()
 
 
+def turn_down_ap_mode_connections():
+    """
+    Turn down active wireless connections in AP mode (e.g. a leftover
+    hotspot), since an interface in AP mode can't scan for other networks.
+
+    This is best effort: failures only print a warning, so that an nmcli
+    that doesn't support these commands doesn't break the test.
+    """
+    print_head("Turn off NM AP mode connections")
+    try:
+        connections = _get_nm_wireless_connections()
+    except (sp.CalledProcessError, OSError, ValueError) as e:
+        print(f"WARNING: can't list NM connections, skipping: {e}")
+        return
+    for name, value in connections.items():
+        if value["state"] != "activated":
+            continue
+        uuid = value["uuid"]
+        try:
+            cmd = f"nmcli -t -f 802-11-wireless.mode connection show {uuid}"
+            print_cmd(cmd)
+            output = sp.check_output(shlex.split(cmd), universal_newlines=True)
+            # terse output is "802-11-wireless.mode:ap"; -g isn't available
+            # on old nmcli versions
+            mode = output.strip().rsplit(":", 1)[-1]
+            if mode != "ap":
+                continue
+            print(f"Connection {name} is in AP mode, turning it down")
+            cmd = f"nmcli c down {uuid}"
+            print_cmd(cmd)
+            sp.check_call(shlex.split(cmd))
+        except (sp.CalledProcessError, OSError) as e:
+            print(f"WARNING: can't turn down AP mode connection {name}: {e}")
+    print()
+
+
 def delete_test_ap_ssid_connection():
     print_head("Cleaning up TEST_CON connection")
     connections = _get_nm_wireless_connections()
@@ -464,6 +500,9 @@ def restore_netplan_files(backup_dir: str, netplan_dir: str):
 def run():
     args = parser_args()
     start_time = datetime.datetime.now()
+    # AP-mode connections are deliberately not restored afterwards, as they
+    # would prevent scanning in the tests that follow
+    turn_down_ap_mode_connections()
     device_rescan()
     essid = getattr(args, "essid", None)
     aps_dict = list_aps(args.device, essid)

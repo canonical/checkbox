@@ -314,7 +314,7 @@ def _keep_powered_devices(zone_type: str) -> "list[str]":
     return []
 
 
-def _write_power_control(control, value):
+def _write_power_control(control: Path, value: str):
     """Write power/control in a child process.
 
     Setting "on" runs the driver's runtime resume; if that hangs, the
@@ -343,9 +343,9 @@ def _write_power_control(control, value):
         )
 
 
-def _restore_power(restore):
+def _restore_power(restore: "list[tuple[Path, str]]"):
     """Restore every device; collect the errors instead of stopping."""
-    errors = []
+    errors: "list[str]" = []
     for control, original in reversed(restore):
         logger.info("# Restore %s to %s", control, original)
         try:
@@ -356,7 +356,7 @@ def _restore_power(restore):
 
 
 @contextmanager
-def keep_powered(zone_type):
+def keep_powered(zone_type: str):
     """Keep the TZ_KEEP_POWERED devices of zone_type powered on.
 
     A device whose power/control is already "on" is left untouched;
@@ -364,7 +364,7 @@ def keep_powered(zone_type):
     afterwards, also when the test or the power-on itself fails. A
     restore error fails the test, but never hides an earlier error.
     """
-    restore = []
+    restore: "list[tuple[Path, str]]" = []
     try:
         for device in _keep_powered_devices(zone_type):
             control = Path(device, "power", "control")
@@ -406,7 +406,9 @@ def check_temperature_readable(target_name: str, thermal_op: ThermalMonitor):
     )
 
 
-def monitor_temperature_change(target_name, thermal_op, duration, cmd):
+def monitor_temperature_change(
+    target_name: str, thermal_op: ThermalMonitor, duration: int, cmd: str
+):
     initial_value = thermal_op.temperature
 
     result = False
@@ -586,8 +588,8 @@ def compare_thermal_snapshots(args: argparse.Namespace):
             )
         )
 
-    renumbered = []
-    identity_changed = []
+    renumbered: "list[tuple[str, SnapshotEntry, SnapshotEntry]]" = []
+    identity_changed: "list[tuple[str, SnapshotEntry, SnapshotEntry]]" = []
     for stable_id in common_ids:
         before = before_entries[stable_id]
         after = after_entries[stable_id]

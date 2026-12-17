@@ -436,7 +436,7 @@ plugin: shell
 category_id: com.canonical.plainbox::bluetooth
 id: bluetooth/bluetooth_obex_send
 depends: bluetooth/detect-output
-estimated_duration: 30.0
+estimated_duration: 120.0
 environ: BTDEVADDR PLAINBOX_PROVIDER_DATA
 imports: from com.canonical.plainbox import manifest
 requires:

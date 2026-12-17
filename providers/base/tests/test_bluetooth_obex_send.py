@@ -17,6 +17,7 @@ class BluetoothObexSendTests(unittest.TestCase):
     def setUp(self):
         self.version = "bluetoothctl: 5.72\n"
         self.scan_output = f"[NEW] Device {PEER} receiver"
+        self.scan_outputs = []
         check_output_patch = patch(
             "bluetooth_obex_send.check_output", autospec=True
         )
@@ -33,6 +34,8 @@ class BluetoothObexSendTests(unittest.TestCase):
     def fake_check_output(self, command, **kwargs):
         if command == ["bluetoothctl", "--version"]:
             return self.version
+        if self.scan_outputs:
+            return self.scan_outputs.pop(0)
         return self.scan_output
 
     def obex_test(self, address):
@@ -94,20 +97,53 @@ class BluetoothObexSendTests(unittest.TestCase):
         self.assertIn("Discovered configured OBEX targets: " + PEER, output)
         self.assertNotIn(OTHER_PEER, output)
 
-    def test_failed_transfer_tries_next_peer_without_rescanning(self):
-        self.scan_output += "\n[NEW] Device " + OTHER_PEER
-        self.transfer.return_value.send.side_effect = [1, 0]
+    def test_failed_peer_is_tried_after_others_with_rescan_each_time(self):
+        both = f"[NEW] Device {PEER}\n[NEW] Device {OTHER_PEER}"
+        self.scan_outputs = [both, both, both]
+        self.transfer.return_value.send.side_effect = [1, 1, 0]
         result, output = self.obex_test(f"{PEER},{OTHER_PEER}")
         self.assertTrue(result)
-        self.assertEqual(self.check_output.call_count, 2)
+        self.assertEqual(
+            self.transfer.call_args_list,
+            [call(IMAGE, PEER), call(IMAGE, OTHER_PEER), call(IMAGE, PEER)],
+        )
+        self.assertEqual(
+            self.check_output.call_args_list.count(
+                call(
+                    ["bluetoothctl", "--timeout", "30", "scan", "bredr"],
+                    universal_newlines=True,
+                )
+            ),
+            3,
+        )
+        self.assertIn(
+            f"Discovered configured OBEX targets: {PEER}, {OTHER_PEER}",
+            output,
+        )
+
+    def test_peer_gone_after_rescan_is_not_tried(self):
+        both = f"[NEW] Device {PEER}\n[NEW] Device {OTHER_PEER}"
+        self.scan_outputs = [both, f"[NEW] Device {OTHER_PEER}"]
+        self.transfer.return_value.send.side_effect = [1, 0]
+        result, _ = self.obex_test(f"{PEER},{OTHER_PEER}")
+        self.assertTrue(result)
         self.assertEqual(
             self.transfer.call_args_list,
             [call(IMAGE, PEER), call(IMAGE, OTHER_PEER)],
         )
-        notice = f"Discovered configured OBEX targets: {PEER}, {OTHER_PEER}"
-        self.assertIn(notice, output)
-        self.assertLess(
-            output.index(notice), output.index("OBEX server BTDEVADDR:")
+
+    def test_previously_failed_peer_is_retried_when_alone(self):
+        self.transfer.return_value.send.side_effect = [1, 0]
+        result, _ = self.obex_test(PEER)
+        self.assertTrue(result)
+        self.assertEqual(self.transfer.call_args_list, [call(IMAGE, PEER)] * 2)
+
+    def test_attempts_per_peer_are_bounded(self):
+        self.transfer.return_value.send.return_value = 1
+        result, _ = self.obex_test(PEER)
+        self.assertFalse(result)
+        self.assertEqual(
+            self.transfer.call_count, bluetooth_obex_send.MAX_ATTEMPTS
         )
 
     def test_transfer_oserror_tries_next_peer(self):

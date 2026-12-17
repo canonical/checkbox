@@ -31,6 +31,8 @@ logger = logging.getLogger(__name__)
 # bluetoothctl accepts "scan bredr" since BlueZ 5.64, older releases
 # (e.g. 5.53 on 20.04) only accept "scan on".
 BREDR_SCAN_MIN_VERSION = (5, 64)
+# Tries per configured target, retried only after the other targets.
+MAX_ATTEMPTS = 2
 
 
 def get_scan_mode():
@@ -56,28 +58,39 @@ def scan_available_target():
 
 
 def obex_test(image, address):
-    scan_raw_data = scan_available_target()
     addresses = [addr.strip().upper() for addr in address.split(",")]
-    available_targets = [
-        addr for addr in addresses if addr in scan_raw_data.upper()
-    ]
-    if not available_targets:
-        logger.info("No available BT devices found in scan.")
-        return False
+    attempts = dict.fromkeys(addresses, 0)
+    # A cached device may be gone seconds later, so rescan before every
+    # attempt. Peers that already failed are tried after all the others.
+    while True:
+        scan_raw_data = scan_available_target().upper()
+        available_targets = [
+            addr
+            for addr in addresses
+            if addr in scan_raw_data and attempts[addr] < MAX_ATTEMPTS
+        ]
+        if not available_targets:
+            break
 
-    logger.info(
-        f"Discovered configured OBEX targets: {', '.join(available_targets)}"
-    )
-    for address in available_targets:
-        logger.info(f"Host:[{address}]")
+        available_targets.sort(key=attempts.get)
+        logger.info(
+            "Discovered configured OBEX targets: "
+            f"{', '.join(available_targets)}"
+        )
+        target = available_targets[0]
+        attempts[target] += 1
+        logger.info(f"Host:[{target}]")
         try:
-            logger.info(f"OBEX server BTDEVADDR:[{address}]")
-            if ObexFTPTest(image, address).send() == 0:
+            logger.info(f"OBEX server BTDEVADDR:[{target}]")
+            if ObexFTPTest(image, target).send() == 0:
                 return True
         except OSError as error:
-            logger.error(f"Bluetooth test failed for [{address}]: {error}")
+            logger.error(f"Bluetooth test failed for [{target}]: {error}")
 
-    logger.info("No available BT devices succeeded in OBEX transfer.")
+    if any(attempts.values()):
+        logger.info("No available BT devices succeeded in OBEX transfer.")
+    else:
+        logger.info("No available BT devices found in scan.")
     return False
 
 

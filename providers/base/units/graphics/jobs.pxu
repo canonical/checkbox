@@ -427,6 +427,7 @@ id: graphics/{index}_auto_glxgears_{product_slug}
 template-id: graphics/index_auto_glxgears_product_slug
 flags: also-after-suspend
 requires:
+    desktop_session.desktop_session == 'True'
     executable.name == 'glxgears'
     dmi.display_type == "integrated"
 user: root
@@ -542,6 +543,7 @@ id: graphics/{index}_auto_glxgears_fullscreen_{product_slug}
 template-id: graphics/index_auto_glxgears_fullscreen_product_slug
 flags: also-after-suspend
 requires:
+    desktop_session.desktop_session == 'True'
     executable.name == 'glxgears'
     dmi.display_type == "integrated"
 user: root
@@ -594,6 +596,7 @@ id: graphics/auto_glxgears
 flags: also-after-suspend
 user: root
 requires:
+    desktop_session.desktop_session == 'True'
     executable.name == 'glxgears'
     dmi.sane_product == "non-portable"
 command:
@@ -609,6 +612,7 @@ id: graphics/auto_glxgears_fullscreen
 flags: also-after-suspend
 user: root
 requires:
+    desktop_session.desktop_session == 'True'
     executable.name == 'glxgears'
     dmi.sane_product == "non-portable"
 command:

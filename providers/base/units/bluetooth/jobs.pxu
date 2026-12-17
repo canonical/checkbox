@@ -45,6 +45,7 @@ flags: also-after-suspend
 estimated_duration: 1.2
 requires:
  executable.name == 'rfkill'
+ (executable.name == 'bluetoothctl' or executable.name == 'hcitool')
  device.category == 'BLUETOOTH'
 command:
  bluetooth_detect_output.py

@@ -342,6 +342,13 @@ Verify these easy-to-miss, project-specific rules when the diff touches them:
   dashed flags only for parameters (see "Test script command-line
   interfaces" above). Do not request changes to the command-line
   interfaces of existing scripts unless the diff modifies them.
+- New or modified Python code models structured data explicitly (see
+  "Type checking" above). Flag functions that build a `dict` on the fly
+  and add keys across branches, or return dicts whose keys vary by code
+  path, and suggest a `NamedTuple`, `dataclass` or `TypedDict` (behind
+  `if TYPE_CHECKING:` on Python 3.6). Also flag generic type names such
+  as `Data`, `Record` or `Watcher`. Treat both as non-blocking. Do not
+  flag existing code the diff does not modify.
 - **High severity**: a new or modified unit uses Jinja2
   (`template-engine: jinja2`, `{{ ... }}` or `{% ... %}`) in any field
   other than `purpose`, `steps` or `verification`. Flag it, cite

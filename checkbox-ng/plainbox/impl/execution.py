@@ -977,6 +977,12 @@ def get_execution_command_systemd_unit(
     limitation on core16's systemd that makes commands longer than 2k
     characters fail. See: https://github.com/systemd/systemd/issues/3302
     """
+    # Resource jobs without an explicit user can leave target_user as None.
+    # plz-run requires concrete user and group arguments, so default to the
+    # current user instead of passing None to subprocess.Popen.
+    if target_user is None:
+        target_user = getpass.getuser()
+
     if cwd is None:
         cwd = os.getcwd()
 

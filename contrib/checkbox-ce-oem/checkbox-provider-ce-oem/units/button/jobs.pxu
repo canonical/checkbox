@@ -46,8 +46,9 @@ _description:
          INTERRUPTS_BUTTONS=s1 button|s2 button for the button name that with space in between
 estimated_duration: 0.02
 plugin: resource
+environ: INTERRUPTS_BUTTONS
 command:
-    interrupts_button_test.py --dump-resources "$INTERRUPTS_BUTTONS"
+    interrupts_button_test.py --dump-resources="$INTERRUPTS_BUTTONS"
 
 unit: template
 template-resource: ce-oem-interrupts-button-mapping

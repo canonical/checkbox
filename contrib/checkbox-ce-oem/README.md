@@ -130,9 +130,10 @@ GPIO_BUTTONS={name1}:{port1} {name2}:{port2} ...
 e.g. GPIO_BUTTONS=sys_restore:71 ip_addr:72 sys_discover:465
 
 id: ce-oem-interrupts-button-mapping
-INTERRUPTS_BUTTONS={name1} {name2} ...
+INTERRUPTS_BUTTONS={name1} {name2} ... or {name 1}|{name 2}|...
 Button {name} under "/proc/interrupts"
 e.g. INTERRUPTS_BUTTONS=s1 s2
+e.g. INTERRUPTS_BUTTONS=s1 button|s2 button
 
 id: ce-oem-mtd/check-total-numbers
 TOTAL_MTD_NUM = {numbers}

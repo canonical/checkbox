@@ -198,14 +198,33 @@ class InterruptsTest:
         return False
 
 
-def dump_resources(interrupt_buttons):
-    if "|" in interrupt_buttons:
-        delimiter = "|"
-    else:
-        delimiter = " "
-    records = interrupt_buttons.split(delimiter)
-    for record in records:
-        print("name: {}\n".format(record))
+def dump_resources(interrupt_buttons: str) -> None:
+    """
+    Print one resource record per button name.
+
+    Names are separated by "|" if the string contains one, else by
+    whitespace. Empty and duplicate names are dropped.
+
+    >>> dump_resources("s1  s2 s1 ")
+    name: s1
+    <BLANKLINE>
+    name: s2
+    <BLANKLINE>
+    >>> dump_resources(" s1 button | s2 button|")
+    name: s1 button
+    <BLANKLINE>
+    name: s2 button
+    <BLANKLINE>
+    >>> dump_resources("")
+    """
+    delimiter = "|" if "|" in interrupt_buttons else None
+    seen = set()
+    for record in interrupt_buttons.split(delimiter):
+        # Collapse inner whitespace, newlines would break RFC822 output
+        name = " ".join(record.split())
+        if name and name not in seen:
+            seen.add(name)
+            print("name: {}\n".format(name))
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -242,7 +261,7 @@ def main():
 
     args = parse_arguments()
 
-    if args.dump_resources:
+    if args.dump_resources is not None:
         dump_resources(args.dump_resources)
         sys.exit(0)
 

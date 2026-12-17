@@ -13,7 +13,7 @@ def parse_args(argv: "list[str] | None" = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def main(argv: "list[str] | None" = None):
+def main(argv: "list[str] | None" = None) -> None:
     args = parse_args(argv)
     ptp_device = find_ptp_device(args.interface)
     if ptp_device is None:

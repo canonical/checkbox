@@ -52,6 +52,84 @@ directory (if it exists) for local context, commands, and constraints.
   `data = json.loads(...)`). Avoid untyped `dict`/`tuple` blobs where
   possible (prefer `typing.NamedTuple` or `Enum`), and narrow optional
   values before use.
+- Model data objects explicitly. When a function returns or passes around
+  structured data, declare its shape with `typing.NamedTuple` (any
+  Python), or `dataclasses.dataclass` / `typing.TypedDict` (3.7+ / 3.8+),
+  instead of building a `dict` on the fly and adding keys as you go.
+  Ad-hoc dicts hide which keys exist, make optional keys invisible to the
+  type checker, and force every caller to read the implementation.
+
+  Bad: the keys depend on which branch ran, and `"error"` only sometimes
+  exists.
+
+  ```python
+  def run_transfer(cmd):
+      stats = {"sent": 0, "received": 0}
+      try:
+          output = subprocess.check_output(cmd, universal_newlines=True)
+      except subprocess.CalledProcessError as e:
+          stats["error"] = str(e)
+          return stats
+      m = re.search(r"(\d+) sent, (\d+) received", output)
+      if m:
+          stats = {"sent": int(m.group(1)), "received": int(m.group(2))}
+      else:
+          stats["error"] = "Cannot parse output: {}".format(output)
+      return stats
+  ```
+
+  Good: the shape is declared once, and every field always exists.
+
+  ```python
+  class TransferStats(NamedTuple):
+      sent: int
+      received: int
+      error: "str | None" = None
+
+
+  def run_transfer(cmd: "list[str]") -> TransferStats:
+      try:
+          output = subprocess.check_output(cmd, universal_newlines=True)
+      except subprocess.CalledProcessError as e:
+          return TransferStats(0, 0, error=str(e))
+      m = re.search(r"(\d+) sent, (\d+) received", output)
+      if not m:
+          return TransferStats(0, 0, error="Cannot parse: " + output)
+      return TransferStats(int(m.group(1)), int(m.group(2)))
+  ```
+
+  If the component still supports Python 3.6 (e.g. `providers/base`) and
+  the data has to stay a plain `dict` (e.g. it is dumped to JSON), define
+  the `TypedDict` inside an `if TYPE_CHECKING:` guard. The type checker
+  still sees it, but it is never created at runtime. Refer to it only in
+  quoted annotations, and build values as plain `dict` literals.
+
+  ```python
+  from typing import TYPE_CHECKING
+
+  if TYPE_CHECKING:
+      from typing import TypedDict
+
+      class TransferStats(TypedDict):
+          sent: int
+          received: int
+
+
+  def run_transfer(cmd: "list[str]") -> "TransferStats":
+      ...
+      return {"sent": sent, "received": received}
+  ```
+- Give data types and classes specific names that say what they hold or
+  do. Avoid generic names; prefer specific ones:
+
+  | Avoid | Prefer |
+  |---|---|
+  | `Record` | `TransferRecord` |
+  | `Data` | `ThermalData` |
+  | `Info` | `BatteryInfo` |
+  | `Result` | `PingResult` |
+  | `Manager` | `WifiConnectionManager` |
+  | `Watcher` | `DiskStatusWatcher` |
 - Use **basedpyright** as the type checker, with `--pythonversion` set to
   the oldest Python in the component's `tox.ini` `envlist` (e.g.
   `basedpyright --pythonversion 3.6 path/to/script.py` for `py36`). New

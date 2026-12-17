@@ -189,6 +189,8 @@ flags: also-after-suspend
 id: monitor/powersaving
 plugin: user-interact-verify
 category_id: com.canonical.plainbox::monitor
+requires:
+ desktop_session.desktop_session == 'True'
 command:
   busctl --user call org.gnome.Shell /org/gnome/ScreenSaver org.gnome.ScreenSaver SetActive b true
   sleep 5

@@ -15,7 +15,7 @@ unit: test plan
 description: This is classic 22.04
 include: []
 nested_part:
-# until there is reason to diverge, nest these plans
+  # until there is reason to diverge, nest these plans
   - client-cert-iot-ubuntucore-22-manual
 exclude:
   - ubuntucore/os-.*
@@ -29,7 +29,7 @@ unit: test plan
 description: This is classic 22.04
 include: []
 nested_part:
-# until there is reason to diverge, nest these plans
+  # until there is reason to diverge, nest these plans
   - client-cert-iot-ubuntucore-22-automated
 certification_status_overrides:
   - apply blocker to .*

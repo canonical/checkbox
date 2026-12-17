@@ -15,7 +15,7 @@ unit: test plan
 description: This is classic 16.04
 include: []
 nested_part:
-# until there is reason to diverge, nest these plans
+  # until there is reason to diverge, nest these plans
   - client-cert-iot-ubuntucore-16-manual
 certification_status_overrides:
   - apply blocker to .*
@@ -26,7 +26,7 @@ unit: test plan
 description: This is classic 16.04
 include: []
 nested_part:
-# until there is reason to diverge, nest these plans
+  # until there is reason to diverge, nest these plans
   - client-cert-iot-ubuntucore-16-automated
 certification_status_overrides:
   - apply blocker to .*

@@ -42,7 +42,7 @@ nested_part:
   - touchscreen-cert-manual
   - usb-cert-manual
   - usb3-cert-manual
-  - usb-c-cert-full  # no manual only
+  - usb-c-cert-full # no manual only
   - usb-dwc3-manual
   - wireless-cert-manual
   - after-suspend-graphics-gpu-cert-manual

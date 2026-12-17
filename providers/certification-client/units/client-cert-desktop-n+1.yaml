@@ -9,7 +9,7 @@ description: |
   As this normally takes (at least) one release on Ubuntu to make it happen, we
   call it N+1.
 include:
-# Resource Jobs (Not used by templates jobs)
+  # Resource Jobs (Not used by templates jobs)
   - IEEE_80211
   - block_device
   - cdimage
@@ -382,5 +382,5 @@ bootstrap_include:
   - fwts
   - graphics_card
 mandatory_include:
-# Meta-job to include required resources, don't remove.
+  # Meta-job to include required resources, don't remove.
   - miscellanea/submission-resources

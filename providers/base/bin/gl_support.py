@@ -33,6 +33,54 @@ except KeyError:  # from indexing os.environ
 GLMARK2_DATA_ABS_PATH = Path("/usr/share/glmark2")
 
 
+def print_session_diagnostics() -> None:
+    """Print the display variables seen by the job and the login sessions"""
+    for var in ("DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR"):
+        print("{}={}".format(var, os.environ.get(var)))
+    try:
+        print(
+            sp.check_output(
+                ["loginctl", "list-sessions", "--no-pager"],
+                universal_newlines=True,
+                timeout=10,
+            )
+        )
+    except (OSError, sp.SubprocessError) as e:
+        print("Could not list login sessions:", e)
+
+
+def print_gpu_diagnostics(
+    dri_dir: Path = Path("/dev/dri"),
+    drm_dir: Path = Path("/sys/class/drm"),
+    cmdline: Path = Path("/proc/cmdline"),
+) -> None:
+    """Print the GPU device nodes, their kernel drivers and nomodeset"""
+    try:
+        nodes = sorted(p.name for p in dri_dir.iterdir())
+        print("{}: {}".format(dri_dir, " ".join(nodes) or "empty"))
+    except OSError as e:
+        print("Could not list {}: {}".format(dri_dir, e))
+        return
+
+    # skip connectors, they are also listed as card<N>-<connector>
+    for card in sorted(drm_dir.glob("card*")):
+        if "-" in card.name:
+            continue
+        driver = card / "device" / "driver"
+        print(
+            "{} kernel driver: {}".format(
+                card.name,
+                driver.resolve().name if driver.exists() else "none",
+            )
+        )
+
+    try:
+        if "nomodeset" in cmdline.read_text().split():
+            print("Warning: 'nomodeset' is set, GPU drivers may be disabled")
+    except OSError:
+        pass
+
+
 class GLSupportTester:
 
     def pick_glmark2_executable(
@@ -102,7 +150,11 @@ class GLSupportTester:
                 break
 
         if gl_renderer_line is None:
-            raise SystemExit(f"{gl_variable_name} was not in glmark2's output")
+            raise SystemExit(
+                "{} was not in glmark2's output:\n{}".format(
+                    gl_variable_name, glmark2_validate_output
+                )
+            )
 
         return gl_renderer_line.split(":")[-1].strip()
 
@@ -140,9 +192,11 @@ class GLSupportTester:
         if XDG_SESSION_TYPE not in ("x11", "wayland"):
             # usually it's tty if we get here,
             # happens when gnome failed to start or not using graphical session
+            print_session_diagnostics()
             raise SystemExit(
                 f"Unsupported session type: '{XDG_SESSION_TYPE}'. "
-                + "Expected either 'x11' or 'wayland'"
+                + "Expected either 'x11' or 'wayland'. "
+                + "Is a user logged into a graphical session?"
             )
 
         print("XDG_SESSION type used by the desktop is:", XDG_SESSION_TYPE)
@@ -181,16 +235,27 @@ class GLSupportTester:
             # override is needed for snaps on classic ubuntu
             # to allow the glmark2 command itself to be discovered
             # in debian version of checkbox this line does nothing
-            glmark2_output = sp.check_output(
-                # all glmark2 programs share the same args
-                [glmark2_executable, "--off-screen", "--validate"],
-                universal_newlines=True,
-                # be more relaxed on this timeout in case
-                # the device needs a lot of time to wake up the GPU
-                timeout=120,
-                env=self.build_glmark2_env(),
-            )
-            return glmark2_output
+            # all glmark2 programs share the same args
+            cmd = [glmark2_executable, "--off-screen", "--validate"]
+            print("Running:", " ".join(cmd))
+            try:
+                return sp.check_output(
+                    cmd,
+                    universal_newlines=True,
+                    # be more relaxed on this timeout in case
+                    # the device needs a lot of time to wake up the GPU
+                    timeout=120,
+                    env=self.build_glmark2_env(),
+                )
+            except sp.CalledProcessError as e:
+                if e.output:
+                    print(e.output)
+                print_gpu_diagnostics()
+                # e.g. "Command [...] died with <Signals.SIGSEGV: 11>."
+                raise SystemExit(str(e))
+            except sp.TimeoutExpired:
+                print_gpu_diagnostics()
+                raise SystemExit("'{}' timed out".format(" ".join(cmd)))
         finally:
             # immediately cleanup
             if CHECKBOX_RUNTIME and os.path.islink(GLMARK2_DATA_ABS_PATH):
@@ -257,9 +322,11 @@ def main() -> None:
         )
 
     if not tester.gl_renderer_str_is_hardware_renderer(gl_renderer):
+        print_gpu_diagnostics()
         raise SystemExit(
             "This machine is not using a hardware renderer. "
-            + f"Got GL_RENDERER={gl_renderer}"
+            + f"Got GL_RENDERER={gl_renderer}. If the GPU libraries are "
+            + "outside the default paths, set USER_DEFINED_GL_LD_LIBRARY_PATH"
         )
 
     print(

@@ -17,7 +17,10 @@
 # along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
 
+from io import StringIO
 from pathlib import Path, PosixPath
+import subprocess as sp
+from tempfile import TemporaryDirectory
 import unittest as ut
 from unittest.mock import MagicMock, patch
 
@@ -153,17 +156,41 @@ class TestGLSupportTests(ut.TestCase):
                 mock_unlink.reset_mock()
             gl_support.CHECKBOX_RUNTIME = None
 
-    @patch("subprocess.run")
-    @patch("os.environ")
-    def test_is_hardware_renderer_available_bad_session_type(
-        self,
-        _: MagicMock,
-        mock_env: MagicMock,
-    ):
-        mock_env["XDG_SESSION_TYPE"] = "tty"
-        self.assertRaises(
-            SystemExit, gl_support.GLSupportTester().call_glmark2_validate
-        )
+    @patch.dict("os.environ", {"XDG_SESSION_TYPE": "tty"}, clear=True)
+    @patch("subprocess.check_output")
+    def test_bad_session_type_prints_sessions(self, mock_check_output):
+        mock_check_output.return_value = "No sessions."
+        with patch("sys.stdout", new_callable=StringIO) as out:
+            with self.assertRaises(SystemExit) as ar:
+                gl_support.GLSupportTester().call_glmark2_validate()
+        self.assertIn("Unsupported session type: 'tty'", str(ar.exception))
+        self.assertIn("DISPLAY=None", out.getvalue())
+        self.assertIn("No sessions.", out.getvalue())
+
+    @patch.dict("os.environ", {"XDG_SESSION_TYPE": "wayland"})
+    @patch("gl_support.print_gpu_diagnostics")
+    @patch("subprocess.check_output")
+    def test_glmark2_failure(self, mock_check_output, mock_diagnostics):
+        mock_check_output.side_effect = sp.CalledProcessError(-11, "glmark2")
+        with self.assertRaises(SystemExit) as ar:
+            gl_support.GLSupportTester().call_glmark2_validate()
+        self.assertIn("SIGSEGV", str(ar.exception))
+        mock_diagnostics.assert_called_once_with()
+
+    def test_print_gpu_diagnostics(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "dri" / "card0").mkdir(parents=True)
+            (root / "drm" / "card0" / "device").mkdir(parents=True)
+            (root / "i915").mkdir()
+            (root / "drm" / "card0" / "device" / "driver").symlink_to(
+                root / "i915"
+            )
+            with patch("sys.stdout", new_callable=StringIO) as out:
+                gl_support.print_gpu_diagnostics(
+                    root / "dri", root / "drm", root / "cmdline"
+                )
+        self.assertIn("card0 kernel driver: i915", out.getvalue())
 
     @patch.dict("os.environ", {"DISPLAY": ":0", "XDG_SESSION_TYPE": "wayland"})
     @patch("shutil.which")

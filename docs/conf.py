@@ -187,13 +187,15 @@ templates_path = [".sphinx/_templates"]
 # Adds custom CSS files, located under 'html_static_path'
 html_css_files = [
     "checkbox-doc.css",
-    "https://assets.ubuntu.com/v1/d86746ef-cookie_banner.css",  # Google Analytics cookie banner
+    # Google Analytics cookie banner
+    "https://assets.ubuntu.com/v1/d86746ef-cookie_banner.css",
 ]
 
 # Adds custom JavaScript files, located under 'html_static_path'
 html_js_files = [
     "overwrite_links.js",  # support ReadTheDocs flyout when hosted at ubuntu.com/docs
-    "https://assets.ubuntu.com/v1/287a5e8f-bundle.js",  # Google Analytics cookie banner
+    # Google Analytics cookie banner
+    "https://assets.ubuntu.com/v1/287a5e8f-bundle.js",
 ]
 
 #############
@@ -274,6 +276,13 @@ extensions = [
     "sphinx-jsonschema",
     "sphinxcontrib.mermaid",
 ]
+
+# Strip prompts from copied code blocks that mix commands and output.
+# Blocks without a prompt are copied entirely.
+copybutton_prompt_text = r"(?:\(\w+\) )?\$ "
+copybutton_prompt_is_regexp = True
+copybutton_here_doc_delimiter = "EOF"
+copybutton_line_continuation_character = "\\"
 
 # Excludes files or directories from processing
 

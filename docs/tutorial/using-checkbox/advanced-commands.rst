@@ -9,7 +9,7 @@ a terminal:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli --help
+    $ checkbox.checkbox-cli --help
 
     usage: checkbox-cli [-h] [-v] [--debug] [--clear-cache] [--clear-old-sessions] [--version]
                         {check-config,launcher,list,run,startprovider,submit,show,
@@ -45,7 +45,7 @@ To get a list of all the available Checkbox objects on your system, run:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list
+    $ checkbox.checkbox-cli list
     service 'service object'
       children
         provider 'com.canonical.plainbox:manifest'
@@ -67,7 +67,7 @@ from a specific group. Let's see what test plans are available, for instance:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list "test plan"
+    $ checkbox.checkbox-cli list "test plan"
 
     test plan 'com.canonical.certification::6lowpan-automated'
     test plan 'com.canonical.certification::acpi-automated'
@@ -81,7 +81,7 @@ related to audio testing:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list "test plan" | grep audio
+    $ checkbox.checkbox-cli list "test plan" | grep audio
 
     test plan 'com.canonical.certification::audio-cert-full'
     test plan 'com.canonical.certification::audio-cert-manual'
@@ -93,7 +93,7 @@ Or let's list all the available jobs (test cases):
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list all-jobs
+    $ checkbox.checkbox-cli list all-jobs
 
     id: com.canonical.certification::6lowpan/kconfig
     kernel config options for 6LoWPAN
@@ -110,7 +110,7 @@ fields available from the jobs. To see what fields are available, run:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list all-jobs --format ?
+    $ checkbox.checkbox-cli list all-jobs --format ?
 
     Available fields are:
     _description, _purpose, _siblings, _steps, _summary, _template-summary,
@@ -140,7 +140,7 @@ To create a table listing each job id and their summary, run:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list all-jobs --format "{id:30}\t|\t{_summary}\n"
+    $ checkbox.checkbox-cli list all-jobs --format "{id:30}\t|\t{_summary}\n"
 
     6lowpan/kconfig               	|	kernel config options for 6LoWPAN
     IEEE_80211                    	|	Creates resource info for wifi supported protocols/interfaces
@@ -169,7 +169,7 @@ it contains:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list-bootstrapped audio-cert-automated
+    $ checkbox.checkbox-cli list-bootstrapped audio-cert-automated
 
     com.canonical.plainbox::manifest
     com.canonical.certification::package
@@ -214,7 +214,7 @@ its **definition?** Use the ``show`` command to find out:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli show com.canonical.certification::audio/list_devices
+    $ checkbox.checkbox-cli show com.canonical.certification::audio/list_devices
 
     origin: /snap/checkboxNN/current/providers/checkbox-provider-base/units/audio/jobs.yaml:1-14
     plugin: shell
@@ -256,7 +256,7 @@ Run the following command:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli run ".*audio/list_devices"
+    $ checkbox.checkbox-cli run ".*audio/list_devices"
 
     ===========================[ Running Selected Jobs ]============================
     ==============[ Running job 1 / 3. Estimated time left: 0:00:03 ]===============
@@ -317,7 +317,7 @@ You can also run a whole test plan using the ``run`` command:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli run com.canonical.certification::tutorial-base
+    $ checkbox.checkbox-cli run com.canonical.certification::tutorial-base
 
 This will run the Checkbox Base Tutorial test plan, executing all the jobs in
 it and providing a text summary of the test run.
@@ -332,7 +332,7 @@ not. Try to run the following command:
 
 .. code-block::
 
-   checkbox.checkbox-cli config defaults
+   $ checkbox.checkbox-cli config defaults
 
    [launcher]
    # Version of launcher to use

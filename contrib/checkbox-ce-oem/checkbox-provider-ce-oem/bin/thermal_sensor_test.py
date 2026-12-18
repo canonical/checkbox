@@ -199,7 +199,7 @@ def list_thermal_zones() -> "list[ThermalMonitor]":
     return [ThermalMonitor(zone.name) for zone in zones]
 
 
-def group_thermal_zones() -> "dict[str, list[ThermalMonitor]]":
+def group_thermal_zones() -> "defaultdict[str, list[ThermalMonitor]]":
     """Group thermal zones by their stable_id
 
     This is added specifically to handle intel NVL, see issue 3167 on github
@@ -275,7 +275,7 @@ def _reconcile_legacy_id_upgrades(
 def resolve_thermal_zone_names(
     stable_id: str, zone_type: "str | None" = None
 ) -> "list[str]":
-    nodes = group_thermal_zones().get(stable_id, [])
+    nodes = group_thermal_zones()[stable_id]
     return [
         node.name
         for node in nodes

@@ -50,6 +50,12 @@ def init_logger():
 logger = init_logger()
 
 
+class SnapshotEntry(NamedTuple):
+    name: str
+    type: str
+    stable_source: str
+
+
 class ThermalMonitor:
 
     def __init__(self, name: str):
@@ -92,7 +98,11 @@ class ThermalMonitor:
         temp = self._read_node(self.temp_node)
         if not temp.isnumeric():
             raise ValueError("temperate value is not a number!")
-        return temp
+        # safe to cast to int here,
+        # since .isnumeric rejects all non-numerical chars
+        # which means all chars in temp must be 0,1,...9
+        # then it must be an int
+        return int(temp)
 
     @property
     def temperature_available(self):
@@ -203,12 +213,6 @@ def group_thermal_zones() -> "dict[str, list[ThermalMonitor]]":
     return groups
 
 
-class SnapshotEntry(NamedTuple):
-    name: str
-    type: str
-    stable_source: str
-
-
 def _load_snapshot(snapshot_path: Path) -> "dict[str, SnapshotEntry]":
     """Load a temperature snapshot
 
@@ -279,11 +283,9 @@ def resolve_thermal_zone_names(
     ]
 
 
-def check_temperature(
-    current: "str | int | float", initial: "str | int | float"
-):
+def check_temperature(current: int, initial: int):
     logger.info("Initial value: %s, current value: %s", initial, current)
-    return int(current) != 0 and current != initial
+    return current != 0 and current != initial
 
 
 def _zone_type_listed(env_name: str, zone_type: str):

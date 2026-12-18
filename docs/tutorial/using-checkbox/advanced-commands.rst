@@ -50,13 +50,17 @@ To get a list of all the available Checkbox objects on your system, run:
       children
         provider 'com.canonical.plainbox:manifest'
           children
-            file '/snap/checkbox22/current/lib/python3.10/site-packages/plainbox/impl/providers/manifest/README.md'
-            file '/snap/checkbox22/current/lib/python3.10/site-packages/plainbox/impl/providers/manifest/bin/plainbox-manifest-collect'
+            file '/snap/checkboxNN/current/lib/pythonX.Y/site-packages/plainbox/impl/providers/manifest/README.md'
+            file '/snap/checkboxNN/current/lib/pythonX.Y/site-packages/plainbox/impl/providers/manifest/bin/plainbox-manifest-collect'
     (...)
             job 'com.canonical.certification::tpm2.0_4.1.1/tpm2_verifysignature'
             job 'com.canonical.certification::tpm2.0_4.1.1/pcr0_mismatch_check'
             job 'com.canonical.certification::tpm2.0_4.1.1/context_gap_max_check'
-            file '/snap/checkbox22/current/providers/checkbox-provider-tpm2/units/tpm2_4.1.1.pxu'
+            file '/snap/checkboxNN/current/providers/checkbox-provider-tpm2/units/tpm2_4.1.1.pxu'
+
+.. note::
+    In the paths above, ``NN`` is the version of the runtime you installed (for
+    example ``26``) and ``X.Y`` is the Python version it provides.
 
 That's **a lot** of objects! Fortunately, it is possible to retrieve objects
 from a specific group. Let's see what test plans are available, for instance:
@@ -69,8 +73,8 @@ from a specific group. Let's see what test plans are available, for instance:
     test plan 'com.canonical.certification::acpi-automated'
     test plan 'com.canonical.certification::audio-cert-full'
     (...)
-    test plan 'com.canonical.certification::tpm-cert-focal-automated'
     test plan 'com.canonical.certification::tpm-cert-automated'
+    test plan 'com.canonical.certification::tpm-base-26-04-automated'
 
 Combined with a ``grep`` command, it is possible to find all the test plans
 related to audio testing:

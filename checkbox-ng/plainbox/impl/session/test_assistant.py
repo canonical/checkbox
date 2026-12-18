@@ -514,6 +514,115 @@ class SessionAssistantTests(morris.SignalTestCase):
         )
         self.assertTrue(selected_but_hidden_unset.default_value.called)
 
+    def _get_self_mock_for_save_manifest(self, config_manifest):
+        def get_manifest_unit(id, value_type):
+            unit = mock.MagicMock(id=id, value_type=value_type)
+            unit.Meta.name = "manifest entry"
+            return unit
+
+        self_mock = mock.MagicMock()
+        self_mock._get_config_manifest = partial(
+            SessionAssistant._get_config_manifest, self_mock
+        )
+        self_mock._parse_value = partial(
+            SessionAssistant._parse_value, self_mock
+        )
+        self_mock._strtobool = partial(SessionAssistant._strtobool, self_mock)
+        not_a_manifest = mock.MagicMock(id="not_a_manifest")
+        not_a_manifest.Meta.name = "job"
+        self_mock._context.unit_list = [
+            get_manifest_unit("ns::bool_manifest", "bool"),
+            get_manifest_unit("ns::natural_manifest", "natural"),
+            get_manifest_unit("ns::unreferenced_manifest", "bool"),
+            not_a_manifest,
+        ]
+        self_mock._config.manifest = config_manifest
+        return self_mock
+
+    def test_save_manifest_saves_config_manifest(self, _):
+        self_mock = self._get_self_mock_for_save_manifest(
+            {
+                "ns::bool_manifest": "true",
+                "ns::natural_manifest": "2",
+                "ns::unreferenced_manifest": "false",
+            }
+        )
+
+        SessionAssistant.save_manifest(self_mock, {})
+
+        self_mock._context.state.save_manifest.assert_called_once_with(
+            {
+                "ns::bool_manifest": True,
+                "ns::natural_manifest": 2,
+                "ns::unreferenced_manifest": False,
+            }
+        )
+
+    def test_save_manifest_answers_override_config_manifest(self, _):
+        self_mock = self._get_self_mock_for_save_manifest(
+            {"ns::bool_manifest": "true", "ns::natural_manifest": "2"}
+        )
+
+        SessionAssistant.save_manifest(
+            self_mock, {"ns::bool_manifest": False, "other": True}
+        )
+
+        self_mock._context.state.save_manifest.assert_called_once_with(
+            {
+                "ns::bool_manifest": False,
+                "ns::natural_manifest": 2,
+                "other": True,
+            }
+        )
+
+    def test_save_manifest_ignores_unknown_config_manifest(self, _):
+        self_mock = self._get_self_mock_for_save_manifest(
+            {"ns::bool_manifest": "true", "not_a_manifest": "true"}
+        )
+
+        with self.assertLogs("plainbox.session.assistant", "WARNING"):
+            SessionAssistant.save_manifest(self_mock, {})
+
+        self_mock._context.state.save_manifest.assert_called_once_with(
+            {"ns::bool_manifest": True}
+        )
+
+    def test_save_manifest_rejects_invalid_config_manifest(self, _):
+        self_mock = self._get_self_mock_for_save_manifest(
+            {
+                "ns::bool_manifest": "true",
+                "ns::unreferenced_manifest": "maybe",
+            }
+        )
+
+        with self.assertRaises(SystemExit):
+            SessionAssistant.save_manifest(self_mock, {})
+
+        self_mock._context.state.save_manifest.assert_not_called()
+
+    def test_save_manifest_no_config_manifest(self, _):
+        for config_manifest in (None, {}):
+            with self.subTest(config_manifest=config_manifest):
+                self_mock = self._get_self_mock_for_save_manifest(
+                    config_manifest
+                )
+
+                SessionAssistant.save_manifest(self_mock, {"a": True})
+
+                self_mock._context.state.save_manifest.assert_called_once_with(
+                    {"a": True}
+                )
+
+    def test_save_manifest_config_without_manifest(self, _):
+        self_mock = self._get_self_mock_for_save_manifest({})
+        self_mock._config = object()
+
+        SessionAssistant.save_manifest(self_mock, {"a": True})
+
+        self_mock._context.state.save_manifest.assert_called_once_with(
+            {"a": True}
+        )
+
     def test__strtobool(self, _):
         strtobool = SessionAssistant._strtobool
         self.assertTrue(

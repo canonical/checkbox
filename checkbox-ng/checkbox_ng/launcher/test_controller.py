@@ -1253,6 +1253,9 @@ class ControllerTests(TestCase):
         self_mock.sa.get_manifest_repr_json.return_value = "{}"
         RemoteController._save_manifest(self_mock, False)
 
+        # launcher manifest values must still be saved
+        self_mock.sa.save_manifest_json.assert_called_once_with("{}")
+
     def test_select_jobs_forced_with_manifest(self):
         self_mock = mock.MagicMock()
         self_mock.launcher.get_value.return_value = True

@@ -685,7 +685,8 @@ class RemoteController(ReportsStage, MainLoopStage):
         manifest_repr = self.sa.get_manifest_repr_json()
         manifest_repr = json.loads(manifest_repr)
         if not manifest_repr:
-            _logger.info("Skipping saving of the manifest")
+            # still save the manifest values from the launcher, if any
+            self.sa.save_manifest_json(json.dumps({}))
             return
 
         if interactive and ManifestBrowser.has_visible_manifests(

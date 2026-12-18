@@ -173,7 +173,9 @@ Supplying external manifest
 
 The manifest file is stored in ``/var/tmp/checkbox-ng/machine-manifest.json``.
 If the provisioning method ships a valid manifest file there it can be used
-for fully automated manifest-based deployments.
+for fully automated manifest-based deployments. Values set in the
+``[manifest]`` section of a launcher (see :ref:`launcher_manifest`) are also
+saved to this file at every run.
 
 Here is an example of such a file:
 

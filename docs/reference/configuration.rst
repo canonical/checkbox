@@ -359,4 +359,6 @@ name is the environment variable name and the option value is its value.
 --------------
 
 Each entry provides a preset value for the corresponding manifest entry. These
-values take precedence over values stored in the manifest cache.
+values take precedence over values stored in the manifest cache, and they are
+saved to the manifest cache at every run, even if no job of the selected test
+plan uses them.

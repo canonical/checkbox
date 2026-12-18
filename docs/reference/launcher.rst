@@ -373,6 +373,8 @@ Daemon-specific configuration
     run some jobs as an unprivileged user this variable can be used.
 
 
+.. _launcher_manifest:
+
 Manifest section
 ================
 
@@ -381,6 +383,12 @@ Manifest section
 
     Each variable present in the ``manifest`` section will be used as a preset value
     for the system manifest, taking precedence over the disk cache.
+
+    All these values are saved to the manifest file
+    (``/var/tmp/checkbox-ng/machine-manifest.json``) at every run, even
+    if no job of the selected test plan uses them. Unknown manifest entries
+    not used by the selected test plan are ignored with a warning, while an
+    invalid value for a given manifest entry raises an error.
 
 Example:
 

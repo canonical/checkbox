@@ -1501,11 +1501,46 @@ class SessionAssistant:
             )
         return manifest_info_dict
 
+    def _get_config_manifest(self) -> "dict[str, object]":
+        """
+        Get the parsed values of all the manifest entries set in the
+        launcher/configuration files.
+
+        Unknown manifest entries are ignored with a warning. Invalid values
+        raise ``SystemExit``, as in :meth:`get_manifest_repr()`.
+        """
+        try:
+            config_manifest = self._config.manifest or {}
+        except AttributeError:
+            return {}
+        manifest_units = {
+            unit.id: unit
+            for unit in self._context.unit_list
+            if unit.Meta.name == "manifest entry"
+        }
+        parsed_manifest = {}
+        for manifest_id, value in config_manifest.items():
+            unit = manifest_units.get(manifest_id)
+            if unit is None:
+                _logger.warning(
+                    "Ignoring unknown manifest entry: %s", manifest_id
+                )
+                continue
+            parsed_manifest[manifest_id] = self._parse_value(unit, value)
+        return parsed_manifest
+
     def save_manifest(self, manifest_answers):
         """
         Record the manifest on disk.
+
+        All the manifest values set in the launcher/configuration files are
+        saved as well, even if no job of the current selection uses them, so
+        that tools reading the manifest file directly can access them.
+        Values from ``manifest_answers`` take precedence.
         """
-        self._context.state.save_manifest(manifest_answers)
+        to_save = self._get_config_manifest()
+        to_save.update(manifest_answers)
+        self._context.state.save_manifest(to_save)
 
     def note_metadata_starting_job(self, job, job_state):
         """

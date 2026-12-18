@@ -1006,9 +1006,11 @@ class TestLauncher(TestCase):
 
         for case_name, manifest_repr in cases:
             with self.subTest(case=case_name):
+                ctx_mock.sa.reset_mock()
                 ctx_mock.sa.get_manifest_repr.return_value = manifest_repr
                 launcher._save_manifest(interactive=True)
-                self.assertEqual(ctx_mock.sa.save_manifest.call_count, 0)
+                # launcher manifest values must still be saved
+                ctx_mock.sa.save_manifest.assert_called_once_with({})
 
     @patch("checkbox_ng.launcher.subcommands.ManifestBrowser")
     def test__save_manifest_interactive_with_visible_manifests(

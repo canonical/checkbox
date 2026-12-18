@@ -9,12 +9,23 @@ listed below with its type and default value. An empty default means that the
 option is not set by default. For details about how Checkbox finds and combines
 configuration files, see :doc:`../explanation/configs`.
 
-To get a default INI as a file run:
+Values are written as follows:
+
+* **list**: items separated by commas or spaces, without brackets or quotes,
+  for example ``stock_reports = text, submission_files``. Leave the value
+  empty for an empty list.
+* **Boolean**: ``yes`` or ``true`` (case-insensitive) mean true. Any other
+  value means false.
+
+To print every option with its default value, run:
 
 .. code::
 
    checkbox-cli config defaults
 
+The output lists every option with its description, type and default value,
+in the syntax described above, so you can save it to a file and use it as a
+starting point for a launcher. See :ref:`build_launcher_from_defaults`.
 
 ``[launcher]``
 ==============
@@ -47,7 +58,7 @@ To get a default INI as a file run:
 
    **Type:** list
 
-   **Default:** ``text,certification,submission_files``
+   **Default:** ``text, certification, submission_files``
 
    Stock reports to generate after the session.
 
@@ -84,7 +95,7 @@ To get a default INI as a file run:
 
    **Type:** list
 
-   **Default:** ``['*']``
+   **Default:** ``*``
 
    Glob patterns that limit the test plans offered for interactive selection.
 
@@ -119,7 +130,7 @@ To get a default INI as a file run:
 
    **Type:** list
 
-   **Default:** ``[]``
+   **Default:** empty
 
    Patterns matching jobs to exclude from the run.
 
@@ -127,7 +138,7 @@ To get a default INI as a file run:
 
    **Type:** list
 
-   **Default:** ``[]``
+   **Default:** empty
 
    Patterns matching jobs to run. Dependencies of matching jobs are also run.
 
@@ -148,10 +159,12 @@ To get a default INI as a file run:
 
    **Type:** Boolean or unset
 
-   **Default:** ``None`` (``True`` in snaps)
+   **Default:** unset (``True`` in snaps)
 
    Run Checkbox jobs as systemd units outside the snap sandbox. When unset,
-   Checkbox selects the behaviour based on its runtime environment.
+   Checkbox selects the behaviour based on its runtime environment. To keep
+   this behaviour, leave the option out of your files: any value written in a
+   file, including ``None``, is read as a Boolean.
 
 ``[ui]``
 ========
@@ -342,7 +355,7 @@ in each heading with a name that is unique within the configuration file.
 
    **Type:** list
 
-   **Default:** ``[]``
+   **Default:** empty
 
    Options passed to the exporter.
 

@@ -24,12 +24,18 @@ from checkbox_ng.config import load_configs
 
 
 class Config:
-    @staticmethod
-    def invoked(context):
+    def __init__(self):
+        self._parser = None
+
+    def invoked(self, context):
         actions = {"check": CheckConfig.invoked, "defaults": Defaults.invoked}
+        if context.args.action is None:
+            self._parser.print_help()
+            return 1
         return actions[context.args.action](context)
 
     def register_arguments(self, parser: ArgumentParser):
+        self._parser = parser
         subparsers = parser.add_subparsers(
             dest="action", title="action", description="action to be done on"
         )
@@ -72,10 +78,25 @@ class Defaults:
                     printer(f"# {value.help}")
                 if not context.args.no_type_hints:
                     printer(f"# type: {value.kind.__name__}")
-                printer(f"{key} = {value.default}")
+                printer(Defaults._format_option(key, value.default))
             # also provide an example for dynamic sections assignment
             if isinstance(section_spec, DynamicSection):
                 printer(f"# {section_name}_example = example_value")
+
+    @staticmethod
+    def _format_option(key, default):
+        """
+        Format an option in the syntax that Configuration reads back.
+
+        Lists are comma separated without brackets or quotes. Options that
+        are unset by default (None) are commented out, because any value
+        written in a file would override the default.
+        """
+        if default is None:
+            return f"# {key} ="
+        if isinstance(default, list):
+            default = ", ".join(default)
+        return f"{key} = {default}".rstrip()
 
     @staticmethod
     def register_arguments(parser):

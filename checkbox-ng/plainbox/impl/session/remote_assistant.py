@@ -36,6 +36,7 @@ from checkbox_ng.config import load_configs
 from checkbox_ng.launcher.run import SilentUI
 from checkbox_ng.user_utils import check_user_exists, guess_normal_user
 from plainbox.abc import IJobResult
+from plainbox.impl import pod
 from plainbox.impl.config import Configuration
 from plainbox.impl.execution import UnifiedRunner
 from plainbox.impl.providers.v1 import (
@@ -526,6 +527,8 @@ class RemoteSessionAssistant:
         RemoteSessionStates.Interacting, RemoteSessionStates.TestsSelected
     )
     def rerun_job(self, job_id, result):
+        # A requested rerun or rejected skip still needs an operator decision.
+        result = result.get_builder(outcome=pod.UNSET).get_result()
         self._sa.use_job_result(job_id, result)
         self.session_change_lock.acquire(blocking=False)
         self.session_change_lock.release()

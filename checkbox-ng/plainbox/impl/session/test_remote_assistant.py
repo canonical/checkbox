@@ -38,6 +38,21 @@ from plainbox.impl.session.assistant import SessionAssistant
 
 
 class RemoteAssistantTests(TestCase):
+    def test_rerun_job_keeps_verification_and_rejected_skip_pending(
+        self,
+    ) -> None:
+        for outcome, details in (
+            (IJobResult.OUTCOME_UNDECIDED, {"comments": "operator note"}),
+            (IJobResult.OUTCOME_MANUAL_SKIP, {}),
+        ):
+            with self.subTest(outcome=outcome):
+                rsa = mock.Mock(state=RemoteSessionStates.Interacting)
+                attempt = MemoryJobResult({"outcome": outcome, **details})
+                RemoteSessionAssistant.rerun_job(rsa, "job", attempt)
+                rsa._sa.use_job_result.assert_called_once_with(
+                    "job", MemoryJobResult(details)
+                )
+
     def test_get_session_id(self):
         rsa = mock.Mock()
         rsa._sa.get_session_id.return_value = "session_id"

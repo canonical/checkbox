@@ -205,7 +205,7 @@ placed in ``/home/user/.config/``:
 
 .. code-block:: none
 
-    [test plan]
+    [test_plan]
     filter = *wireless*
 
     [test selection]
@@ -216,11 +216,12 @@ When running the ``check-config`` command, the following will be reported:
 .. code-block:: none
 
     Problems:
-    -  Unexpected section [test plan]. Origin: /home/user/.config/checkbox.conf
+    -  Unexpected section [test_plan]. Origin: /home/user/.config/checkbox.conf
     -  Unexpected variable 'wrong_var' in section [test selection] Origin: /home/user/.config/checkbox.conf
 
-Indeed, there is a typo in the name of the ``[test plan]`` section, and
-a unknown variable is set in the ``[test selection]`` section. For more
+Indeed, there is a typo in the name of the ``[test plan]`` section (it is
+written ``[test_plan]``), and an unknown variable is set in the
+``[test selection]`` section. For more
 information on the available sections and variables, please check the
 :ref:`launcher` reference.
 

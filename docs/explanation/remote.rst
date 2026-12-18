@@ -83,7 +83,9 @@ Pause the test session and disconnect from the agent (CTRL+C)
 
 Exit and stop the Checkbox service on the agent at 127.0.0.1
   Stop the current test session and terminate the Checkbox Agent. In
-  addition, stop the Controller.
+  addition, stop the Controller. If the Agent runs as a service configured
+  to restart automatically (as the Checkbox snap's ``agent`` service is),
+  Systemd starts a new Agent right after it is terminated.
 
 End this test session preserving its data and launch a new one
   Stop the current session on the Agent and mark it so it is not possible to

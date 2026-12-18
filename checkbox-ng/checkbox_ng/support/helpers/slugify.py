@@ -17,14 +17,23 @@
 # along with Checkbox.  If not, see <http://www.gnu.org/licenses/>.
 
 import string
+from typing import overload
 
 
-def slugify(_string):
+@overload
+def slugify(_string: str) -> str: ...
+
+
+@overload
+def slugify(_string: None) -> None: ...
+
+
+def slugify(_string: "str | None") -> "str | None":
     """
     Slugify a string
 
     Transform any string to one that can be used in filenames and Python
-    identifers.
+    identifiers.
     """
     if not _string:
         return _string

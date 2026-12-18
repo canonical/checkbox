@@ -31,19 +31,25 @@ is equivalent to:
 import argparse
 import logging
 import os
-from collections import namedtuple
+from typing import NamedTuple
 
-from checkbox_support.snap_utils.snapd import Snapd
 import requests
 
-Connection = namedtuple(
-    "Connection", ["target_snap", "target_slot", "plug_snap", "plug_plug"]
-)
+from checkbox_support.snap_utils.snapd import Snapd
+
+logger = logging.getLogger(__name__)
+
+
+class Connection(NamedTuple):
+    target_snap: str
+    target_slot: str
+    plug_snap: str
+    plug_plug: str
 
 
 def get_connections():
     data = Snapd().interfaces()
-    connections = []
+    connections: "list[Connection]" = []
     if "plugs" in data:
         for plug in data["plugs"]:
             if "connections" in plug:
@@ -87,10 +93,8 @@ def main():
                 # complete their snap connect jobs
                 Snapd(task_timeout=60).connect(*new_connection)
             except requests.HTTPError as exc:
-                logging.warning(
-                    "Failed to connect {} to {}. {}".format(
-                        conn[0], conn[1], exc
-                    )
+                logger.warning(
+                    f"Failed to connect {conn[0]} to {conn[1]}. {exc}"
                 )
 
 

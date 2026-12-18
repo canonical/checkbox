@@ -209,9 +209,14 @@ class SnapshotEntry(NamedTuple):
     stable_source: str
 
 
-def _load_snapshot(snapshot_path: str) -> "dict[str, SnapshotEntry]":
+def _load_snapshot(snapshot_path: Path) -> "dict[str, SnapshotEntry]":
+    """Load a temperature snapshot
+
+    :param snapshot_path: where the snapshots are
+    :return: key is stable_id, value is the snapshot object
+    """
     entries: "dict[str, SnapshotEntry]" = {}
-    for line in Path(snapshot_path).read_text().splitlines():
+    for line in snapshot_path.read_text().splitlines():
         if not line:
             continue
         stable_id, name, zone_type, stable_source = line.split("\t", 3)
@@ -418,7 +423,7 @@ def monitor_temperature_change(
     except Exception:
         # Bypass any error while issue command through Popen
         # Due to the command here is trying to increase system loading
-        pass
+        logger.exception(f"{cmd} failed")
 
     for _ in range(duration):
         cur_temp = thermal_op.temperature
@@ -602,64 +607,52 @@ def compare_thermal_snapshots(args: argparse.Namespace):
             identity_changed.append((stable_id, before, after))
 
     print(
-        f"summary: before={len(before_ids)} after={len(after_ids)} missing={len(missing_ids)} new={len(new_ids)} "
-        f"stable_id_upgraded={len(stable_id_upgraded)} identity_changed={len(identity_changed)} renumbered={len(renumbered)}"
+        f"summary: before={len(before_ids)}",
+        f"after={len(after_ids)}",
+        f"missing={len(missing_ids)}",
+        f"new={len(new_ids)}",
+        f"stable_id_upgraded={len(stable_id_upgraded)}",
+        f"identity_changed={len(identity_changed)}",
+        f"renumbered={len(renumbered)}",
     )
 
     for old_id, new_id, before, after in stable_id_upgraded:
         print(
-            (
-                "stable_id_upgraded: type={} {} -> {} name={} "
-                "stable_source={} -> {}"
-            ).format(
-                before.type,
-                old_id,
-                new_id,
-                before.name,
-                before.stable_source,
-                after.stable_source,
-            )
+            "stable_id_upgraded:",
+            f"type={before.type}",
+            f"{old_id} -> {new_id}",
+            f"name={before.name}"
+            f"stable_source={before.stable_source} -> {after.stable_source}",
         )
 
     for stable_id, before, after in renumbered:
         print(
-            "renumbered: type={} stable_id={} {} -> {}".format(
-                before.type,
-                stable_id,
-                before.name,
-                after.name,
-            )
+            f"renumbered: type={before.type}",
+            f"stable_id={stable_id}",
+            f"{before.name} -> {after.name}",
         )
 
     for stable_id, before, after in identity_changed:
         print(
-            "identity_changed: stable_id={} {}|{} -> {}|{}".format(
-                stable_id,
-                before.type,
-                before.stable_source,
-                after.type,
-                after.stable_source,
-            )
+            f"identity_changed: stable_id={stable_id}",
+            f"{before.type}|{before.stable_source}",
+            "->",
+            f"{after.type}|{after.stable_source}",
         )
 
     for stable_id in missing_ids:
         before = before_entries[stable_id]
         print(
-            "missing_after: type={} stable_id={} name={}".format(
-                before.type,
-                stable_id,
-                before.name,
-            )
+            f"missing_after: type={before.type}",
+            f"stable_id={stable_id}",
+            f"name={before.name}",
         )
 
     for stable_id in new_ids:
         after = after_entries[stable_id]
         print(
-            "new_after: type={} stable_id={} name={}".format(
-                after.type,
-                stable_id,
-                after.name,
-            )
+            f"new_after: type={after.type}",
+            f"stable_id={stable_id} name={after.name}",
         )
 
     if args.fail_on_diff and (
@@ -729,8 +722,8 @@ def register_arguments():
     snapshot_parser.set_defaults(test_type=snapshot_thermal_zones)
 
     compare_parser = sub_parsers.add_parser("compare")
-    compare_parser.add_argument("--before", required=True, type=str)
-    compare_parser.add_argument("--after", required=True, type=str)
+    compare_parser.add_argument("--before", required=True, type=Path)
+    compare_parser.add_argument("--after", required=True, type=Path)
     compare_parser.add_argument(
         "--allow-legacy-id-upgrade",
         action="store_true",

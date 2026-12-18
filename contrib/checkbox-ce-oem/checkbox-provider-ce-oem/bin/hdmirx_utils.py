@@ -285,7 +285,10 @@ class IoctlCharBackend(HdmiRxBackend):
                 )
 
     def set_enabled(self, on):
-        self._ioctl("enable", ctypes.c_uint(1 if on else 0))
+        # The driver reads the ioctl arg as the value itself, not as a
+        # pointer. A ctypes object would be passed by address, which the
+        # driver takes as "not 1", i.e. disable.
+        self._ioctl("enable", 1 if on else 0)
 
     def get_device_info(self):
         raw = self._ioctl("dev_info", self.COMMANDS["dev_info"].ctype())

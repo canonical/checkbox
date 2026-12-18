@@ -281,6 +281,7 @@ extensions = [
 # Blocks without a prompt are copied entirely.
 copybutton_prompt_text = r"(?:\(\w+\) )?\$ "
 copybutton_prompt_is_regexp = True
+copybutton_only_copy_prompt_lines = True
 copybutton_here_doc_delimiter = "EOF"
 copybutton_line_continuation_character = "\\"
 

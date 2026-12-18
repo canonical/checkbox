@@ -118,6 +118,7 @@ nested_part:
     ce-oem-wwan-automated
     ce-oem-pwm-automated
     ce-oem-dvfs-automated
+    ce-oem-pcie-automated
 certification_status_overrides:
     apply blocker to .*
 
@@ -190,6 +191,7 @@ nested_part:
     after-suspend-ce-oem-barcode-scanner-automated
     after-suspend-ce-oem-printer-automated
     after-suspend-ce-oem-credit-card-reader-automated
+    after-suspend-ce-oem-pcie-automated
 certification_status_overrides:
     apply blocker to .*
 

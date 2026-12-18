@@ -1,0 +1,4 @@
+unit: manifest entry
+id: has_fpga
+name: Does this device have an FPGA (programmable logic) that Ubuntu loads with fpgad or dfx-mgr?
+value-type: bool

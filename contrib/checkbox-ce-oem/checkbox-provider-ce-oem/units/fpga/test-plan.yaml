@@ -1,0 +1,16 @@
+id: ce-oem-fpga-automated
+unit: test plan
+name: FPGA (programmable logic) load tests (Automated)
+bootstrap_include:
+  - ce-oem-fpga/fpga-resource
+include:
+  - ce-oem-fpga/tool-ready
+  - ce-oem-fpga/fpga-manager
+  - ce-oem-fpga/default-loaded
+  - ce-oem-fpga/unload-load
+  - ce-oem-fpga/xmutil-unload-load
+  - ce-oem-fpga/fpgad-load-bitstream
+  - ce-oem-fpga/normal-user-denied
+  - ce-oem-fpga/bad-input
+  - ce-oem-fpga/reboot
+  - ce-oem-fpga/default-loaded-after-reboot

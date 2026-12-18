@@ -1,0 +1,669 @@
+id: codecs_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: cat /proc/asound/card*/codec#*
+estimated_duration: '0.023'
+purpose: Attaches a report of installed codecs for Intel HDA
+summary: Attach a report of installed codecs for Intel HDA.
+---
+id: cpuinfo_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: cat /proc/cpuinfo
+estimated_duration: '0.006'
+purpose: Attaches a report of CPU information
+summary: Attach a copy of /proc/cpuinfo
+---
+id: dmesg_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+user: root
+command: |
+  if [ -e /var/log/dmesg ]; then
+   ansi_parser.py < /var/log/dmesg
+  else
+   dmesg | ansi_parser.py
+  fi
+estimated_duration: '0.640'
+purpose: Attaches a copy of /var/log/dmesg or the current dmesg buffer to the test results
+summary: Attach a copy of dmesg or the current dmesg buffer to the test results.
+---
+id: dmi_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: |
+  # shellcheck disable=SC2015
+  [ -d /sys/class/dmi/id/ ] && (grep -r . /sys/class/dmi/id/ 2>/dev/null || true) || false
+estimated_duration: '0.044'
+purpose: Attaches info on DMI
+summary: Attach a copy of /sys/class/dmi/id/*
+requires:
+  - dmi_present.state == 'supported'
+---
+id: dmidecode_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+requires:
+  - executable.name == 'dmidecode'
+  - dmi_present.state == 'supported'
+user: root
+command: dmidecode | iconv -t 'utf-8' -c
+estimated_duration: '0.030'
+purpose: Attaches dmidecode output
+summary: Attach output of dmidecode
+---
+id: dpkg_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+requires:
+  - executable.name == 'dpkg'
+command: dpkg -l
+estimated_duration: '2.0'
+summary: Attach dpkg -l output
+purpose: Attach system debian packages status
+---
+id: lshw_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+requires:
+  - executable.name == 'lshw'
+user: root
+command: lshw | iconv -t 'utf-8' -c
+summary: Attach lshw output
+purpose: Attaches lshw output
+---
+id: efi_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+user: root
+command: |
+  # shellcheck disable=SC2015
+  [ -d /sys/firmware/efi ] && grep -m 1 -o --color=never 'EFI v.*' /var/log/kern.log* || true
+estimated_duration: '0.5'
+summary: Attaches firmware version info
+purpose: Attaches the firmware version
+---
+id: lspci_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: |
+  if [[ ! -d "/proc/bus/pci" ]]; then
+    echo "No PCI bus found"
+    exit 0
+  fi
+  if [[ -v SNAP ]]; then
+      lspci -i "$SNAP"/usr/share/misc/pci.ids -vvnn
+  else
+      lspci -vvnn | iconv -t 'utf-8' -c
+  fi
+estimated_duration: '0.042'
+purpose: Attaches very verbose lspci output.
+summary: Attach a list of PCI devices
+---
+id: lspci_network_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: lspci -vvnnQ | iconv -t 'utf-8' -c
+estimated_duration: '1.322'
+purpose: Attaches very verbose lspci output (with central database Query).
+summary: Attach very verbose lspci output for device information.
+---
+id: lspci_standard_config_attachment
+summary: Attach PCI configuration space hex dump
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: lspci -x
+estimated_duration: '0.1'
+purpose: Attaches a hex dump of the standard part of the PCI configuration space for all PCI devices.
+---
+id: lsusb_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+user: root
+command: |
+  if [[ -v SNAP ]]; then
+      checkbox-support-lsusb -f "$CHECKBOX_RUNTIME"/var/lib/usbutils/usb.ids
+  else
+      lsusb -vv | iconv -t 'utf-8' -c
+  fi
+estimated_duration: '0.700'
+flags:
+  - also-after-suspend
+summary: Attach output of lsusb
+purpose: Attaches a list of detected USB devices.
+---
+id: meminfo_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: cat /proc/meminfo
+estimated_duration: '0.043'
+summary: Attach copy of /proc/meminfo
+purpose: Attaches info on system memory as seen in /proc/meminfo.
+---
+id: modprobe_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+user: root
+command: find /etc/modprobe.* -name \*.conf -exec cat {} +
+estimated_duration: '0.015'
+purpose: Attaches the contents of the various modprobe conf files.
+summary: Attach the contents of /etc/modprobe.*
+---
+id: modinfo_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+summary: Attach modinfo information
+command: |
+  for mod in $(lsmod | cut -f 1 -d " ")
+  do
+      printf "%-16s%s\n" "name:" "$mod"
+      modinfo "$mod"
+      echo
+  done
+estimated_duration: '1.5'
+purpose: Attaches modinfo information for all currently loaded modules
+---
+id: modules_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: cat /etc/modules
+estimated_duration: '0.004'
+purpose: Attaches the contents of the /etc/modules file.
+summary: Attach the contents of /etc/modules
+---
+id: sysctl_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+user: root
+command: find /etc/sysctl.* -name \*.conf -exec cat {} +
+estimated_duration: '0.014'
+purpose: Attaches the contents of various sysctl config files.
+summary: Attach sysctl configuration files.
+---
+id: sysfs_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+purpose: Attaches a report of sysfs attributes.
+command: |
+  for i in $(udevadm info --export-db | sed -n 's/^P: //p'); do
+   echo "P: $i"
+   timeout 10 udevadm info --attribute-walk --path=/sys"$i" 2>/dev/null | sed -n 's/    ATTR{\(.*\)}=="\(.*\)"/A: \1=\2/p'
+   echo
+  done
+estimated_duration: '6.344'
+summary: Attach detailed sysfs property output from udev
+requires:
+  - cpuinfo.platform not in ("aarch64")
+---
+id: udev_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: udevadm info --export-db
+estimated_duration: '1.465'
+purpose: Attaches a dump of the udev database showing system hardware information.
+summary: Attach dump of udev database
+---
+id: udev_resource_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: udev_resource.py
+estimated_duration: '0.432'
+purpose: Attaches the output of udev_resource.py, for debugging purposes
+summary: Attach udev_resource.py output for debugging.
+---
+id: lsblk_attachment
+estimated_duration: '0.1'
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: lsblk -i -n -P -o KNAME,TYPE,MOUNTPOINT
+requires:
+  - executable.name == 'lsblk'
+purpose: Attaches disk block devices mount points
+summary: Attach information about block devices and their mount points.
+---
+id: gcov_attachment
+plugin: attachment
+mime-type: application/gzip
+category_id: com.canonical.plainbox::info
+requires:
+  - package.name == 'lcov'
+user: root
+command: gcov_tarball.sh
+purpose: Attaches a tarball of gcov data if present.
+summary: Attach gcov data tarball if available.
+---
+id: lsmod_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: lsmod_info.py
+estimated_duration: '0.5'
+purpose: Attaches a list of the currently running kernel modules.
+summary: Attach a list of currently running kernel modules
+---
+id: dkms_info_attachment
+plugin: attachment
+mime-type: application/json
+category_id: com.canonical.plainbox::info
+requires:
+  - package.name == 'dkms'
+command: dkms_info.py  --format json
+purpose: Attaches json dumps of installed dkms package information.
+summary: Attaches json dumps of installed dkms package information.
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: acpi_sleep_attachment
+mime-type: text/plain
+command: '[ -e /proc/acpi/sleep ] && cat /proc/acpi/sleep || echo "No /proc/acpi/sleep found"'
+estimated_duration: '0.5'
+purpose: Attaches the contents of /proc/acpi/sleep if it exists.
+summary: Attach the contents of /proc/acpi/sleep for further analysis.
+---
+plugin: shell
+category_id: com.canonical.plainbox::info
+id: info/bootchart
+purpose: Bootchart information.
+requires:
+  - package.name == 'bootchart' or package.name == 'pybootchartgui'
+user: root
+command: |
+  process_wait.py -u root bootchart collector ureadahead; \
+  # shellcheck disable=SC2012
+  [ "$(ls /var/log/bootchart/*.tgz 2>/dev/null | wc -l)" -lt 2 ] && reboot && sleep 100
+summary: Gather bootchart information to analyze the boot process.
+---
+unit: template
+template-resource: device
+template-filter:
+  - device.category == 'DISK'
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+id: info/hdparm_{name}.txt
+template-id: info/hdparm_name.txt
+estimated_duration: '1.0'
+requires:
+  - executable.name == 'hdparm'
+  - block_device.state != 'removable' and block_device.name == '{name}'
+user: root
+command: hdparm -I /dev/{name}
+summary: Attaches info from hdparm about {name}
+---
+plugin: attachment
+mime-type: image/png
+category_id: com.canonical.plainbox::info
+id: bootchart.png
+depends:
+  - info/bootchart
+requires:
+  - package.name == 'pybootchartgui'
+purpose: Attaches the bootchart png file for bootchart runs
+command: |
+  # shellcheck disable=SC2012
+  file=$(ls /var/log/bootchart/*.png 2>/dev/null | tail -1); \
+  [ -e "$file" ] && cat "$file"
+summary: Attach the latest bootchart PNG file from bootchart runs.
+---
+plugin: attachment
+mime-type: application/gzip
+category_id: com.canonical.plainbox::info
+id: bootchart.tgz
+depends:
+  - info/bootchart
+purpose: Attaches the bootchart log for bootchart test runs.
+command: |
+  # shellcheck disable=SC2012
+  file=$(ls /var/log/bootchart/*.tgz 2>/dev/null | tail -1); \
+  [ -e "$file" ] && cat "$file"
+summary: Attach the bootchart log from the latest bootchart test run.
+---
+plugin: attachment
+mime-type: application/gzip
+category_id: com.canonical.plainbox::info
+id: installer_bootchart.tgz
+command: '[ -f /var/log/installer/bootchart.tgz ] && cat /var/log/installer/bootchart.tgz'
+purpose: Attach the installer bootchart tarball if it exists.
+summary: Attach installer bootchart tarball if present.
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: installer_debug.gz
+mime-type: text/plain
+user: root
+command: '[ -d /var/log/installer ] && tar zcvf installer.tgz /var/log/installer'
+estimated_duration: '0.1'
+purpose: Attaches the installer debug log if it exists.
+summary: Attach the installer's debug log for diagnostic purposes.
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/touchpad_driver
+mime-type: text/plain
+requires:
+  - device.category == 'TOUCHPAD'
+command: touchpad_driver_info.py
+estimated_duration: '0.384'
+purpose: Returns the name, driver name and driver version of any touchpad discovered on the system.
+summary: Gather touchpad name, driver name, and driver version information.
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/audio_device_driver
+mime-type: text/plain
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - package.name == 'pulseaudio-utils'
+  - package.name == 'kmod' or package.name == 'module-init-tools'
+  - manifest.has_audio_playback == 'True'
+command: audio_driver_info.py
+estimated_duration: '0.177'
+purpose: Lists the device driver and version for all audio devices.
+summary: List device driver and versions for audio devices.
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/network_devices
+mime-type: text/plain
+command: network_device_info.py info NETWORK
+estimated_duration: '0.550'
+purpose: Provides information about network devices
+summary: Gather information about network devices.
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/mobile_broadband_info
+mime-type: text/plain
+command: broadband_info.sh
+estimated_duration: '0.5'
+purpose: Provides information about WWAN/mobile broadband devices
+summary: Gather information on WWAN/mobile broadband devices.
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/xrandr
+mime-type: text/plain
+command: xrandr -q --verbose
+purpose: Provides information about displays attached to the system
+summary: Retrieve detailed information on displays connected to the system.
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/disk_partitions
+mime-type: text/plain
+estimated_duration: '1.0'
+user: root
+command: parted -l -s
+purpose: Attaches information about disk partitions
+summary: Attaches info about disk partitions
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/buildstamp
+mime-type: text/plain
+estimated_duration: '0.1'
+purpose: Attaches the buildstamp identifier for the OS
+summary: Attaches the buildstamp identifier for the OS
+command: |
+  if [ "$CHECKBOX_RUNNING_STRICT_SNAP" = "1" ]; then
+      if [ -s /run/mnt/ubuntu-seed/.disk/info ]; then
+          cat /run/mnt/ubuntu-seed/.disk/info
+      elif [ -s /writable/system-data/etc/buildstamp ]; then
+          cat /writable/system-data/etc/buildstamp
+      elif [ -e /var/lib/snapd/seed/seed.yaml ]; then
+          echo && date -r /var/lib/snapd/seed/seed.yaml -R
+      else
+          exit 1
+      fi
+  else
+      if [ -s /var/lib/ubuntu_dist_channel ]; then  # PC projects
+          cat /var/lib/ubuntu_dist_channel
+      elif [ -s /var/log/installer/media-info ]; then  # Stock installer info
+          cat /var/log/installer/media-info
+      elif [ -s /.disk/info ]; then
+          cat /.disk/info
+      elif [ -s /etc/media-info ]; then
+          cat /etc/media-info
+      else
+          exit 1
+      fi
+  fi
+---
+plugin: shell
+category_id: com.canonical.plainbox::info
+id: info/detect_recovery
+requires:
+  - package.name == 'dell-recovery' or package.name == 'ubuntu-recovery'
+user: root
+estimated_duration: '0.2'
+summary: Check existence of recovery partition
+purpose: Check existence of recovery partition
+command: recovery_info.py
+---
+plugin: shell
+category_id: com.canonical.plainbox::info
+id: info/detect_dell_recovery
+depends:
+  - info/detect_recovery
+requires:
+  - package.name == 'dell-recovery'
+user: root
+estimated_duration: '0.2'
+summary: Check the recovery type is dell or not
+purpose: Check the recovery type is dell or not
+command: recovery_info.py checktype DELL
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: recovery_info_attachment
+mime-type: text/plain
+depends:
+  - info/detect_recovery
+requires:
+  - package.name == 'dell-recovery' or package.name == 'ubuntu-recovery'
+user: root
+estimated_duration: '0.2'
+summary: Attach the recovery partition versions
+purpose: |
+  Attach the recovery partition version
+  image_version is the preinstalled OS image version
+  bto_version is only for dell_recovery
+  Example:
+  image_version: somerville-trusty-amd64-20140620-0
+  bto_version: A00_dell-bto-trusty-houston-15-A11-iso-20141203-0.iso
+command: recovery_info.py version
+---
+plugin: attachment
+mime-type: application/xml
+category_id: com.canonical.plainbox::info
+id: dell_bto_xml_attachment
+depends:
+  - info/detect_dell_recovery
+requires:
+  - package.name == 'dell-recovery'
+user: root
+estimated_duration: '0.5'
+summary: Attach the bto.xml in Dell recovery partition
+purpose: |
+  bto.xml is basically a Fish manifest.
+  The information includes:
+   - Fish packages
+   - Dell recovery stage 2 boot log
+command: recovery_info.py file bto.xml
+---
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/kvm_output
+mime-type: text/plain
+estimated_duration: '0.1'
+summary: Attaches console log from the kvm_check_vm test
+purpose: |
+  Attaches the debug log from the virtualization/kvm_check_vm test
+  to the results submission.
+command: '[ -f "$PLAINBOX_SESSION_SHARE"/virt_debug ] && cat "$PLAINBOX_SESSION_SHARE"/virt_debug'
+---
+id: kernel_cmdline_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: cat /proc/cmdline
+estimated_duration: '0.005'
+purpose: Attaches the kernel command line used to boot
+summary: Attach a copy of /proc/cmdline
+---
+id: info/kernel_config
+plugin: shell
+category_id: com.canonical.plainbox::info
+command: kernel_config.py --output "$PLAINBOX_SESSION_SHARE"/kernel_config
+estimated_duration: '0.005'
+purpose: Gathers the kernel configuration and saves it to a file
+summary: Gather the kernel configuration
+---
+id: kernel_config_attachment
+plugin: attachment
+mime-type: text/plain
+depends:
+  - info/kernel_config
+category_id: com.canonical.plainbox::info
+command: '[ -f "$PLAINBOX_SESSION_SHARE"/kernel_config ] && cat "$PLAINBOX_SESSION_SHARE"/kernel_config'
+estimated_duration: '0.005'
+purpose: Attaches the kernel configuration
+summary: Attach a copy of the kernel configuration
+---
+id: info/kernel-config-iommu-flag
+plugin: shell
+requires:
+  - cpuinfo.platform in ("i386", "x86_64")
+category_id: com.canonical.plainbox::info
+command: kernel_config.py --config-flag CONFIG_INTEL_IOMMU_DEFAULT_ON --min-version 6.8.0-20
+estimated_duration: '0.005'
+purpose: Checks the value of the CONFIG_INTEL_IOMMU_DEFAULT_ON flag in the kernel configuration
+summary: Check if the kernel is compiled with IOMMU support
+---
+plugin: shell
+category_id: com.canonical.plainbox::info
+id: info/systemd-analyze
+estimated_duration: '0.2'
+summary: System boot-up performance statistics
+command: |
+  # Wait for boot to complete
+  # https://github.com/systemd/systemd/pull/9796
+  timeout 60 systemctl is-system-running --wait > /dev/null
+  systemd-analyze
+---
+plugin: shell
+category_id: com.canonical.plainbox::info
+id: info/systemd-analyze-critical-chain
+estimated_duration: '0.2'
+summary: Print the tree of the time-critical chain of SystemD
+purpose: This job prints a tree of the time-critical chain of SystemD units.
+command: |
+  # Wait for boot to complete
+  # https://github.com/systemd/systemd/pull/9796
+  timeout 60 systemctl is-system-running --wait > /dev/null
+  systemd-analyze critical-chain
+---
+id: lstopo_verbose_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: HWLOC_COMPONENTS=-gl lstopo-no-graphics -v
+estimated_duration: '0.015'
+requires:
+  - executable.name == 'lstopo-no-graphics'
+purpose: Attaches the system topology as presented by the lstopo command
+summary: Attach the output of lstopo
+---
+id: lstopo_visual_attachment
+plugin: attachment
+mime-type: image/png
+category_id: com.canonical.plainbox::info
+estimated_duration: '0.015'
+requires:
+  - executable.name == 'lstopo'
+purpose: Attaches the system topology as presented by the lstopo command
+summary: Attach the output of lstopo command to present system topology.
+command: |
+  HWLOC_COMPONENTS=-gl lstopo "$PLAINBOX_SESSION_SHARE"/lstopo_visual.png; \
+  [ -e "$PLAINBOX_SESSION_SHARE/lstopo_visual.png" ] && \
+  cat "$PLAINBOX_SESSION_SHARE/lstopo_visual.png"
+---
+id: info/network-config
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+estimated_duration: '0.2'
+summary: attach network configuration
+command: network_configs.sh
+---
+id: parts_meta_info_attachment
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+command: |
+  # some top-level snaps don't bother with parts
+  cat "$SNAP"/parts_meta_info || true
+  # should always have parts info from content snap
+  cat "$CHECKBOX_RUNTIME"/parts_meta_info
+environ:
+  - SNAP
+  - CHECKBOX_RUNTIME
+user: root
+estimated_duration: '0.02'
+summary: Attaches an information about all parts that constituted this snap
+---
+id: info/secure-boot-check
+plugin: attachment
+mime-type: text/plain
+category_id: com.canonical.plainbox::info
+estimated_duration: '0.2'
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - package.name == 'mokutil'
+  - manifest.has_secure_boot == 'True'
+command: mokutil --sb-state || true
+summary: Check secure boot state
+purpose: Output whether secure boot is enabled or disabled
+---
+unit: template
+template-resource: device
+template-filter:
+  - device.category == 'NETWORK' and device.interface != 'UNKNOWN'
+template-id: info/sriov-check__interface
+plugin: attachment
+category_id: com.canonical.plainbox::info
+id: info/sriov-check_{interface}
+estimated_duration: '0.1'
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_sriov == 'True'
+command: |
+  interface="{interface}"
+  sriov_file="/sys/class/net/$interface/device/sriov_numvfs"
+  [ -f "$sriov_file" ]
+summary: Check SR-IOV capability for network interface {interface}
+purpose: Check if network interface {interface} is SR-IOV enabled by verifying sriov_numvfs file exists

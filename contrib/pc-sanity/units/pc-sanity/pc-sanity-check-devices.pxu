@@ -53,25 +53,6 @@ _summary: Check the status of Wifi6e
 _description:
  Check if the system enable Wifi6e 6GHz band with Kernel less then 5.15
 
-plugin: shell
-category_id: com.canonical.plainbox::miscellanea
-id: miscellanea/intel_pmc_core
-requires:
- sleep.mem_sleep == 's2idle'
- cpuinfo.type == 'GenuineIntel'
-user: root
-command:
- if [ ! -d /sys/kernel/debug/pmc_core ]; then
-     echo "The system has no /sys/kernel/debug/pmc_core."
-     echo "It is required for doing low power idle analysis."
-     echo "For more detail, please refer to https://web.archive.org/web/20230614200306/https://01.org/blogs/qwang59/2020/linux-s0ix-troubleshooting"
-     exit 1
- fi
-_summary: Check if intel_pmc_core driver is probed
-_description:
- For system support low power idle, intel_pmc_core
- driver is required for all Intel platforms.
-
 unit: template
 template-resource: device
 template-filter:

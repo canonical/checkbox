@@ -32,12 +32,14 @@ nlink_type
 noperstate
 noreturn
 OOMKill
+picklable
 plainbox
 PPAs
 prepending
 regexes
 repo
 subprocess
+slugified
 subgraph
 syscall
 sysfs

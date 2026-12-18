@@ -142,9 +142,65 @@ class AlsaUcmTest(unittest.TestCase):
                     "SinksDeviceName": "Speaker",
                     "SourceDevice": "Mic",
                     "SourceDeviceName": "Digital Microphone",
+                    "IgnoreTest": "False",
                 }
             ],
         )
+
+    def test_ignore_marks_device_in_sinks_and_sources(self):
+        def ignored(mode, ignore):
+            rows = alsa_ucm_test.build_resource_rows(
+                FakeCardManager(), FakeParser(), mode, None, ignore
+            )
+            key = "SinksDevice" if mode == "sinks" else "SourceDevice"
+            return {row[key]: row["IgnoreTest"] for row in rows}
+
+        self.assertEqual(
+            ignored("sinks", "Speaker"),
+            {"Headphones": "False", "Speaker": "True"},
+        )
+        self.assertEqual(
+            ignored("sinks", "HiFi/Head*"),
+            {"Headphones": "True", "Speaker": "False"},
+        )
+        self.assertEqual(
+            ignored("sinks", "sofsoundwire/*/*"),
+            {"Headphones": "True", "Speaker": "True"},
+        )
+        self.assertEqual(
+            ignored("sinks", "other/HiFi/Speaker"),
+            {"Headphones": "False", "Speaker": "False"},
+        )
+        self.assertEqual(
+            ignored("sources", "Mic,SOF/Headset"),
+            {"Headset": "False", "Mic": "True"},
+        )
+
+    def test_ignore_marks_loopback_pair(self):
+        rows = alsa_ucm_test.build_resource_rows(
+            FakeCardManager(),
+            FakeParser(),
+            "loopback",
+            "Speaker:Mic,Headphones:Headset",
+            "Mic",
+        )
+
+        self.assertEqual(
+            [
+                (r["SinksDevice"], r["SourceDevice"], r["IgnoreTest"])
+                for r in rows
+            ],
+            [("Speaker", "Mic", "True"), ("Headphones", "Headset", "False")],
+        )
+
+    def test_parse_ignore_spec_skips_invalid_entries(self):
+        with mock.patch.object(alsa_ucm_test, "warn") as mock_warn:
+            patterns = alsa_ucm_test.parse_ignore_spec(
+                " Line1 ,,a/b/c/d,HiFi/,mt8395evk/HiFi/Line2"
+            )
+
+        self.assertEqual(patterns, ["Line1", "mt8395evk/HiFi/Line2"])
+        self.assertEqual(mock_warn.call_count, 2)
 
     def test_print_resource_rows(self):
         output = StringIO()

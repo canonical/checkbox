@@ -3,39 +3,51 @@ summary: Generates ALSA UCM sink resources
 purpose: |
   Generates one resource for each ALSA UCM Sink device. If
   ALSA_UCM_LOOPBACK_PAIRING is set, paired sinks are excluded from this
-  sink-only resource list.
+  sink-only resource list. Devices matching ALSA_UCM_IGNORE get
+  IgnoreTest: True, so their test jobs are skipped.
 plugin: resource
 estimated_duration: '5.0'
 environ:
   - ALSA_UCM_LOOPBACK_PAIRING
-command: alsa_ucm_test.py resource sinks --pairing "$ALSA_UCM_LOOPBACK_PAIRING"
+  - ALSA_UCM_IGNORE
+command: |
+  alsa_ucm_test.py resource sinks --pairing "$ALSA_UCM_LOOPBACK_PAIRING" \
+      --ignore "$ALSA_UCM_IGNORE"
 ---
 id: ce-oem-audio/alsa-ucm-sources-list
 summary: Generates ALSA UCM source resources
 purpose: |
   Generates one resource for each ALSA UCM Source device. If
   ALSA_UCM_LOOPBACK_PAIRING is set, paired sources are excluded from this
-  source-only resource list.
+  source-only resource list. Devices matching ALSA_UCM_IGNORE get
+  IgnoreTest: True, so their test jobs are skipped.
 plugin: resource
 estimated_duration: '5.0'
 environ:
   - ALSA_UCM_LOOPBACK_PAIRING
-command: alsa_ucm_test.py resource sources --pairing "$ALSA_UCM_LOOPBACK_PAIRING"
+  - ALSA_UCM_IGNORE
+command: |
+  alsa_ucm_test.py resource sources --pairing "$ALSA_UCM_LOOPBACK_PAIRING" \
+      --ignore "$ALSA_UCM_IGNORE"
 ---
 id: ce-oem-audio/alsa-ucm-loopback-list
 summary: Generates ALSA UCM loopback resources
 purpose: |
   Generates one resource for each configured ALSA UCM Sink:Source loopback
   pair. If ALSA_UCM_LOOPBACK_PAIRING is unset, this resource emits no rows.
+  Pairs with a device matching ALSA_UCM_IGNORE get IgnoreTest: True, so
+  their test jobs are skipped.
 plugin: resource
 estimated_duration: '5.0'
 environ:
   - ALSA_UCM_LOOPBACK_PAIRING
+  - ALSA_UCM_IGNORE
 command: |
   if [ -z "$ALSA_UCM_LOOPBACK_PAIRING" ]; then
       exit 0
   fi
-  alsa_ucm_test.py resource loopback --pairing "$ALSA_UCM_LOOPBACK_PAIRING"
+  alsa_ucm_test.py resource loopback --pairing "$ALSA_UCM_LOOPBACK_PAIRING" \
+      --ignore "$ALSA_UCM_IGNORE"
 ---
 id: ce-oem-audio/alsa-ucm-detect-sink
 summary: Check that ALSA UCM sink devices are found
@@ -86,8 +98,11 @@ template-id: ce-oem-audio/alsa-ucm-sink-tests
 id: ce-oem-audio/alsa-ucm-sink-{SoundCard}-{Verbs}-{SinksDevice}
 imports:
   - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-audio/alsa-ucm-sinks-list as alsa_ucm_sinks
 requires:
   - manifest.has_alsa_ucm == 'True'
+  # The parentheses make Checkbox match all fields on one resource row
+  - (alsa_ucm_sinks.SoundCard == "{SoundCard}" and alsa_ucm_sinks.Verbs == "{Verbs}" and alsa_ucm_sinks.SinksDevice == "{SinksDevice}" and alsa_ucm_sinks.IgnoreTest == "False")
 template-summary: Validate ALSA UCM sink devices
 summary: Validate ALSA UCM sink {SinksDeviceName} on {SoundCard}
 purpose: |
@@ -120,8 +135,11 @@ template-id: ce-oem-audio/alsa-ucm-source-tests
 id: ce-oem-audio/alsa-ucm-source-{SoundCard}-{Verbs}-{SourceDevice}
 imports:
   - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-audio/alsa-ucm-sources-list as alsa_ucm_sources
 requires:
   - manifest.has_alsa_ucm == 'True'
+  # The parentheses make Checkbox match all fields on one resource row
+  - (alsa_ucm_sources.SoundCard == "{SoundCard}" and alsa_ucm_sources.Verbs == "{Verbs}" and alsa_ucm_sources.SourceDevice == "{SourceDevice}" and alsa_ucm_sources.IgnoreTest == "False")
 template-summary: Validate ALSA UCM source devices
 summary: Validate ALSA UCM source {SourceDeviceName} on {SoundCard}
 purpose: |
@@ -158,8 +176,11 @@ template-id: ce-oem-audio/alsa-ucm-loopback-tests
 id: ce-oem-audio/alsa-ucm-loopback-{SoundCard}-{Verbs}-{SinksDevice}-{SourceDevice}
 imports:
   - from com.canonical.plainbox import manifest
+  - from com.canonical.contrib import ce-oem-audio/alsa-ucm-loopback-list as alsa_ucm_loopback
 requires:
   - manifest.has_alsa_ucm == 'True'
+  # The parentheses make Checkbox match all fields on one resource row
+  - (alsa_ucm_loopback.SoundCard == "{SoundCard}" and alsa_ucm_loopback.Verbs == "{Verbs}" and alsa_ucm_loopback.SinksDevice == "{SinksDevice}" and alsa_ucm_loopback.SourceDevice == "{SourceDevice}" and alsa_ucm_loopback.IgnoreTest == "False")
 template-summary: Validate ALSA UCM loopback pairs
 summary: Validate ALSA UCM loopback {SinksDeviceName} to {SourceDeviceName}
 purpose: |

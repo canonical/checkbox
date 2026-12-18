@@ -240,7 +240,7 @@ requires:
 
 unit: template
 template-resource: removable_partition
-template-filter: "usb" in removable_partition.bus
+template-filter: "usb" in removable_partition.bus and removable_partition.symlink_uuid != ''
 template-unit: job
 plugin: shell
 category_id: com.canonical.plainbox::usb

@@ -63,7 +63,7 @@ When started, Checkbox should display following warning::
 
 Let's edit the job definition::
 
-    $ vim /var/tmp/checkbox-providers/base/units/stress/jobs.pxu
+    $ vim /var/tmp/checkbox-providers/base/units/stress/jobs.yaml
 
 Now let's run Checkbox::
 

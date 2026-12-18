@@ -216,20 +216,26 @@ its **definition?** Use the ``show`` command to find out:
 
     checkbox.checkbox-cli show com.canonical.certification::audio/list_devices
 
-    origin: /snap/checkbox22/current/providers/checkbox-provider-base/units/audio/jobs.pxu:1-9
+    origin: /snap/checkboxNN/current/providers/checkbox-provider-base/units/audio/jobs.yaml:1-14
     plugin: shell
     category_id: com.canonical.plainbox::audio
     id: audio/list_devices
-    estimated_duration: 1.0
+    flags:
+      - also-after-suspend
+    estimated_duration: "1.0"
+    imports:
+      - from com.canonical.plainbox import manifest
     requires:
-     device.category == 'AUDIO'
-     package.name == 'alsa-base'
+      - manifest.has_audio_playback == 'True'
+      - package.name == 'alsa-base'
     command: cat /proc/asound/cards
-    _description: Test to detect audio devices
+    purpose: Test to detect audio devices
+    summary: Check if audio devices can be detected.
 
-The first line tells you that this job comes from lines 1 to 9 of the
-``/snap/checkbox22/current/providers/checkbox-provider-base/units/audio/jobs.pxu``
-file. The other lines show its definition. We can see what it does ("Test to
+The first line tells you that this job comes from lines 1 to 14 of the
+``/snap/checkboxNN/current/providers/checkbox-provider-base/units/audio/jobs.yaml``
+file (``NN`` being your runtime version). The other lines show its
+definition. We can see what it does ("Test to
 detect audio devices"), how (using the ``cat /proc/asound/cards`` command),
 and many other details.
 

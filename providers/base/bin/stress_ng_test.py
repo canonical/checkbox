@@ -128,6 +128,42 @@ class StressNg:
 
 # Define CPU-related functions...
 
+# Minimum average busy percentage every CPU must reach during the CPU test
+MIN_CPU_BUSY_PERCENT = 90
+
+
+def get_cpu_times() -> "list[tuple[float, float]]":
+    """Return per-CPU (busy, total) tick counters, guest time excluded."""
+    times: "list[tuple[float, float]]" = []
+    for t in psutil.cpu_times(percpu=True):
+        total = sum(
+            v
+            for k, v in t._asdict().items()
+            if k not in ("guest", "guest_nice")
+        )
+        idle = t.idle + getattr(t, "iowait", 0)
+        times.append((total - idle, total))
+    return times
+
+
+def check_cpu_utilisation(
+    before: "list[tuple[float, float]]",
+    after: "list[tuple[float, float]]",
+    threshold: float = MIN_CPU_BUSY_PERCENT,
+) -> bool:
+    """Return True if every CPU averaged at least `threshold`% busy."""
+    ok = True
+    for cpu, ((busy0, total0), (busy1, total1)) in enumerate(
+        zip(before, after)
+    ):
+        total = total1 - total0
+        percent = 100 * (busy1 - busy0) / total if total > 0 else 0
+        print(f"CPU{cpu} average utilisation: {percent:.1f}%")
+        if percent < threshold:
+            print(f"** CPU{cpu} was below the {threshold}% threshold!")
+            ok = False
+    return ok
+
 
 def stress_cpu(args):
     """Run stress-ng tests on CPUs."""
@@ -165,8 +201,12 @@ def stress_cpu(args):
         wrapper_timeout=end_time,
         extra_options="--metrics-brief --tz --times",
     )
+    cpu_times_before = get_cpu_times()
     retval = test_object.run()
+    cpu_times_after = get_cpu_times()
     print(test_object.results)
+    if not check_cpu_utilisation(cpu_times_before, cpu_times_after):
+        retval = retval or 1
     return retval
 
 

@@ -45,24 +45,11 @@ id: bluetooth/detect-output
 flags: also-after-suspend
 estimated_duration: 1.2
 requires:
- executable.name == 'hcitool'
  executable.name == 'rfkill'
+ (executable.name == 'bluetoothctl' or executable.name == 'hcitool')
  device.category == 'BLUETOOTH'
 command:
- if rfkill list bluetooth | grep -q 'Hard blocked: yes'; then
-   echo "rfkill shows BT is hard blocked"
- fi
- if rfkill list bluetooth | grep -q 'Soft blocked: yes'; then
-   echo "rfkill shows BT is soft blocked, removing before testing"
-   rfkill unblock bluetooth
-   sleep 3
- fi
- output=$(hcitool dev | tail -n+2 | awk '{print $2}' | tee "$PLAINBOX_SESSION_SHARE"/bluetooth_address)
- echo "$output"
- if [ -z "$output" ]; then
-     echo "BT hardware not available"
-     exit 1
- fi
+ bluetooth_detect_output.py
 _purpose: Automated test to store Bluetooth device information in the Checkbox report
 _summary: Store Bluetooth device information for reports.
 
@@ -451,35 +438,17 @@ plugin: shell
 category_id: com.canonical.plainbox::bluetooth
 id: bluetooth/bluetooth_obex_send
 depends: bluetooth/detect-output
-estimated_duration: 10.0
+estimated_duration: 120.0
 environ: BTDEVADDR PLAINBOX_PROVIDER_DATA
 imports: from com.canonical.plainbox import manifest
 requires:
  package.name == 'bluez' or snap.name == 'bluez'
- executable.name == 'obexftp' and executable.name == 'hcitool'
+ executable.name == 'obexftp'
+ executable.name == 'bluetoothctl'
  device.category == 'BLUETOOTH'
  manifest.has_bt_obex_support == 'True'
 command:
-  if [ -z "$BTDEVADDR" ]
-  then
-    echo "btdevaddr option not set to device address of Bluetooth target in checkbox.conf"
-    exit 1
-  fi
-  for bt in $(echo "${BTDEVADDR}" | cut -d = -f 2 | sed s/,/\\n/g)
-  do
-    echo "Host:[${bt}]"
-    if hcitool inq | grep -q "${bt}"
-        then
-        echo "Get available BTDEVADDR:[${bt}]"
-        set -o pipefail
-        if bluetooth_test.py "$PLAINBOX_PROVIDER_DATA"/images/JPEG_Color_Image_Ubuntu.jpg "${bt}" send 2>&1 | ansi_parser.py
-        then
-            exit 0
-        fi
-    fi
-  done
-  echo "There are no available BT devices."
-  exit 1
+  bluetooth_obex_send.py "$BTDEVADDR" "$PLAINBOX_PROVIDER_DATA/images/JPEG_Color_Image_Ubuntu.jpg"
 flags: also-after-suspend
 _summary: Bluetooth OBEX send
 _purpose: This is an automated Bluetooth file transfer test. It sends an image to the device specified by the BTDEVADDR environment variable

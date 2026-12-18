@@ -13,7 +13,7 @@ def resources():
     """
     Return whether there's a Desktop session and its type.
     """
-    is_desktop_session = os.getenv("XDG_CURRENT_DESKTOP") is not None
+    is_desktop_session = bool(os.getenv("XDG_CURRENT_DESKTOP"))
     print(f"desktop_session: {is_desktop_session}")
     print("session_type: {}".format(os.getenv("XDG_SESSION_TYPE")))
 

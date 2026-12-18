@@ -37,6 +37,22 @@ class DesktopSessionTests(unittest.TestCase):
         )
 
     @patch("builtins.print")
+    def test_resources_server_empty_desktop(self, mock_print):
+        """
+        Test a server session where the remote agent exports an empty
+        XDG_CURRENT_DESKTOP because no desktop process was found.
+        """
+
+        server_session = {
+            "XDG_SESSION_TYPE": "",
+            "XDG_CURRENT_DESKTOP": "",
+        }
+        with patch.dict(os.environ, server_session, clear=True):
+            desktop_session_resource.resources()
+
+        mock_print.assert_has_calls([call("desktop_session: False")])
+
+    @patch("builtins.print")
     def test_resources_desktop(self, mock_print):
         """Test the result faking a desktop session."""
 

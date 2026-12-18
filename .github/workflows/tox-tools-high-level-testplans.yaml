@@ -1,0 +1,40 @@
+name: Test high level test plans tools with tox
+permissions:
+  contents: read
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - tools/high_level_testplans/*
+      - .github/workflows/tox-tools-high-level-testplans.yaml
+  pull_request:
+    branches: [ main ]
+    paths:
+      - tools/high_level_testplans/*
+      - .github/workflows/tox-tools-high-level-testplans.yaml
+  workflow_dispatch:
+
+jobs:
+  tox_test_high_level_testplans_tools:
+    name: Test high level test plans tools with tox
+    defaults:
+      run:
+        working-directory: tools/high_level_testplans
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Setup Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.10"
+      - name: Install tox
+        run: pip install tox
+      - name: Run tox
+        run: tox -e py310
+      - name: Upload coverage reports to Codecov
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          flags: high-level-testplans-tools

@@ -73,7 +73,8 @@ class ThermalMonitor:
             except OSError as e:
                 if e.errno == errno.ENODATA and node == self.temp_node:
                     raise SystemExit(
-                        f"Error: The {self._name}-{self.type} temperature is not available "
+                        f"Error: The {self._name}-{self.type} "
+                        "temperature is not available "
                         "(ENODATA): the sensor's power domain is off. Check "
                         "that its driver is running; if the domain is "
                         "power-gated while idle, list the device that "
@@ -203,7 +204,9 @@ def group_thermal_zones() -> "defaultdict[str, list[ThermalMonitor]]":
     """Group thermal zones by their stable_id
 
     This is added specifically to handle intel NVL, see issue 3167 on github
-    Basically 2 cpu dies both expose x86_pkg_temp with no way to tell them apart
+    Basically 2 cpu dies both expose x86_pkg_temp
+    with no way to tell them apart
+
     So we just treat them as one single unit here
     A group passes the test if all nodes in the same group passes
     """
@@ -339,14 +342,16 @@ def _write_power_control(control: Path, value: str):
         rc = proc.wait(timeout=KEEP_POWERED_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise SystemExit(
-            f"Error: {control} did not respond within {KEEP_POWERED_TIMEOUT} s after writing {value} "
-            "(driver runtime resume failed?)"
+            f"Error: {control} did not respond within "
+            + f"{KEEP_POWERED_TIMEOUT} s after writing {value} "
+            + "(driver runtime resume failed?)"
         )
     if rc != 0:
         # make type checker happy, stderr=subprocess.PIPE guarantees non-null
         assert proc.stderr
         raise SystemExit(
-            f"Error: failed to set {control} to {value}: {proc.stderr.read().decode().strip()}"
+            f"Error: failed to set {control} to {value}: "
+            + proc.stderr.read().decode().strip()
         )
 
 
@@ -467,7 +472,10 @@ def thermal_monitor_test(args: argparse.Namespace):
             )
 
     if args.extra_commands == "stress-ng":
-        cmd = f"stress-ng --cpu 0 --io 4 --vm 2 --vm-bytes 128M --timeout {args.duration}s"
+        cmd = (
+            "stress-ng --cpu 0 --io 4 --vm 2 --vm-bytes 128M "
+            + f"--timeout {args.duration}s"
+        )
     else:
         cmd = args.extra_commands
 
@@ -503,7 +511,8 @@ def monitor_zone(target_name: str, duration: int, cmd: str):
     )
     if thermal_op.mode == "disabled":
         raise SystemExit(
-            f"Error: The {thermal_op.name}-{thermal_op.type} thermal is disabled"
+            f"Error: The {thermal_op.name}-{thermal_op.type} "
+            + "thermal is disabled"
         )
 
     with keep_powered(zone_type):

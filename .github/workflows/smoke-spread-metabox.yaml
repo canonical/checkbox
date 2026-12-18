@@ -23,23 +23,23 @@ on:
         type: string
         default: edge
         required: false
+      use_build_artifacts:
+        description: Test this run's native amd64 runtime snaps instead of store snaps
+        type: boolean
+        default: false
 
 jobs:
   smoke-spread-metabox:
-    name: Metabox smoke via spread on ${{ matrix.garden-system }}
+    name: Metabox smoke via spread on ubuntu-core-${{ matrix.series }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      CHECKBOX_CHANNEL: ${{ inputs.channel || 'edge' }}
+      SERIES: ${{ matrix.series }}
+      GARDEN_SYSTEM: ubuntu-core-${{ matrix.series }}
     strategy:
       fail-fast: false
       matrix:
-        garden-system:
-          - ubuntu-core-18
-          - ubuntu-core-20
-          - ubuntu-core-22
-          - ubuntu-core-24
-          - ubuntu-core-26
+        series: [18, 20, 22, 24, 26]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -60,15 +60,34 @@ jobs:
             echo "::warning::/dev/kvm is missing, falling back to emulation"
           fi
 
-      - name: Patch the metabox provider onto the snap
+      - name: Patch the runtime snap from the Snap Store
+        if: ${{ !inputs.use_build_artifacts }}
         working-directory: tools/image-garden
         env:
-          GARDEN_SYSTEM: ${{ matrix.garden-system }}
+          CHECKBOX_CHANNEL: ${{ inputs.channel || 'edge' }}
         run: |
-          SERIES="${GARDEN_SYSTEM##*-}"
           python3 patch_checkbox_snap.py \
             --series "$SERIES" \
             --channel "$CHECKBOX_CHANNEL" \
+            --metabox-only \
+            --output-dir "local_run_$SERIES/checkbox$SERIES" \
+            --force
+
+      - name: Download the built runtime snap
+        if: inputs.use_build_artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: checkbox${{ matrix.series }}_amd64
+          path: ${{ runner.temp }}/built-snap
+
+      - name: Patch the runtime snap built by this workflow
+        if: inputs.use_build_artifacts
+        working-directory: tools/image-garden
+        run: |
+          shopt -s failglob  # Stop if the build artifact contains no .snap file.
+          python3 patch_checkbox_snap.py \
+            --series "$SERIES" \
+            --snap-file "$RUNNER_TEMP"/built-snap/*.snap \
             --metabox-only \
             --output-dir "local_run_$SERIES/checkbox$SERIES" \
             --force
@@ -79,7 +98,7 @@ jobs:
           # -vv allows the checkbox output to be output in full during the run
           image-garden.spread -vv \
             -artifacts=artifacts \
-            "garden:${{ matrix.garden-system }}:tests/run-metabox-smoke"
+            "garden:$GARDEN_SYSTEM:tests/run-metabox-smoke"
 
       - name: Compare the full submission against the golden results
         working-directory: tools/image-garden
@@ -108,7 +127,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: spread-artifacts-metabox-${{ matrix.garden-system }}
+          name: spread-artifacts-metabox-${{ env.GARDEN_SYSTEM }}
           path: tools/image-garden/artifacts
           if-no-files-found: ignore
 
@@ -116,6 +135,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: image-garden-logs-metabox-${{ matrix.garden-system }}
+          name: image-garden-logs-metabox-${{ env.GARDEN_SYSTEM }}
           path: tools/image-garden/.image-garden/*.log
           if-no-files-found: ignore

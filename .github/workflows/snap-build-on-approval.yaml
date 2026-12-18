@@ -50,3 +50,9 @@ jobs:
       SNAPCRAFT7_CREDS: ${{ secrets.SNAPCRAFT7_CREDS }}
     with:
       store_upload: false
+
+  metabox-smoke-validation:
+    needs: snap-native-build-validation
+    uses: ./.github/workflows/smoke-spread-metabox.yaml
+    with:
+      use_build_artifacts: true

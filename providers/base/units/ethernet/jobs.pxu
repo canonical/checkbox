@@ -83,7 +83,9 @@ id: ethernet/multi_iperf3_nic_device{__index__}_{interface}
 template-id: ethernet/multi_iperf3_nic_device__index___interface
 _summary: Multi-NIC Iperf3 stress testing for NIC {interface}
 estimated_duration: 7400.0
+imports: from com.canonical.plainbox import manifest
 requires:
+ manifest.has_ethernet_adapter == 'True'
  executable.name == 'iperf3'
  executable.name == 'ethtool'
  executable.name == 'nmap'
@@ -123,7 +125,9 @@ id: ethernet/multi_iperf3_nic_underspeed_device{__index__}_{interface}
 template-id: ethernet/multi_iperf3_nic_underspeed_device__index___interface
 _summary: Underspeed Enabled Multi-NIC Iperf3 stress testing for NIC {interface}
 estimated_duration: 7400.0
+imports: from com.canonical.plainbox import manifest
 requires:
+ manifest.has_ethernet_adapter == 'True'
  executable.name == 'iperf3'
  executable.name == 'ethtool'
  executable.name == 'nmap'

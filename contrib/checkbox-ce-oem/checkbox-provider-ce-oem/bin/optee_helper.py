@@ -178,8 +178,9 @@ def parse_json_file(filepath, filter_pkcs11=False):
         )
         fw_ver = _lookup_optee_version()
         if not fw_ver:
-            print("error: failed to retrieve the version of optee")
-            return
+            # Exit with an error instead of printing it: anything written to
+            # stdout here is parsed as a resource record.
+            raise SystemExit("error: failed to retrieve the version of optee")
         # append 0 when the version is not fit
         if len(fw_ver.split(".")) == 2:
             filepath = "{}{}{}.0.json".format(
@@ -192,13 +193,12 @@ def parse_json_file(filepath, filter_pkcs11=False):
 
     fp = Path(filepath)
     if not fp.exists():
-        print("error: {} is not available".format(filepath))
-    else:
-        for test in json.loads(fp.read_text()):
-            if (filter_pkcs11 and test["suite"] == "pkcs11") or (
-                not filter_pkcs11 and test["suite"] != "pkcs11"
-            ):
-                print_test_info(test)
+        raise SystemExit("error: {} is not available".format(filepath))
+    for test in json.loads(fp.read_text()):
+        if (filter_pkcs11 and test["suite"] == "pkcs11") or (
+            not filter_pkcs11 and test["suite"] != "pkcs11"
+        ):
+            print_test_info(test)
 
 
 def print_test_info(test):

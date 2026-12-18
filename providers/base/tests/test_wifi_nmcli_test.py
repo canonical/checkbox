@@ -32,6 +32,7 @@ from wifi_nmcli_test import (
     get_nm_activate_connection,
     turn_up_connection,
     turn_down_nm_connections,
+    turn_down_ap_mode_connections,
     delete_test_ap_ssid_connection,
     device_rescan,
     list_aps,
@@ -200,6 +201,53 @@ class TestTurnDownNmConnections(unittest.TestCase):
             call("nmcli c down uuid2".split()),
         ]
         sp_check_call_mock.assert_has_calls(calls, any_order=True)
+
+
+class TestTurnDownApModeConnections(unittest.TestCase):
+    @patch("wifi_nmcli_test.sp.check_call")
+    @patch(
+        "wifi_nmcli_test.sp.check_output",
+        side_effect=[
+            "802-11-wireless.mode:ap\n",
+            "802-11-wireless.mode:infrastructure\n",
+        ],
+    )
+    @patch(
+        "wifi_nmcli_test._get_nm_wireless_connections",
+        return_value={
+            "hotspot": {"uuid": "uuid1", "state": "activated"},
+            "Client": {"uuid": "uuid2", "state": "activated"},
+            "Idle": {"uuid": "uuid3", "state": "deactivated"},
+        },
+    )
+    def test_only_ap_mode_connection_is_turned_down(
+        self, _, check_output_mock, check_call_mock
+    ):
+        turn_down_ap_mode_connections()
+        check_call_mock.assert_called_once_with("nmcli c down uuid1".split())
+        self.assertEqual(check_output_mock.call_count, 2)
+
+    @patch("wifi_nmcli_test.sp.check_call")
+    @patch(
+        "wifi_nmcli_test.sp.check_output",
+        side_effect=subprocess.CalledProcessError(1, "nmcli"),
+    )
+    @patch(
+        "wifi_nmcli_test._get_nm_wireless_connections",
+        return_value={"hotspot": {"uuid": "uuid1", "state": "activated"}},
+    )
+    def test_unsupported_command_only_warns(
+        self, _, check_output_mock, check_call_mock
+    ):
+        turn_down_ap_mode_connections()
+        check_call_mock.assert_not_called()
+
+    @patch(
+        "wifi_nmcli_test._get_nm_wireless_connections",
+        side_effect=FileNotFoundError("nmcli"),
+    )
+    def test_listing_failure_only_warns(self, _):
+        turn_down_ap_mode_connections()
 
 
 class TestDeleteTestApSsidConnection(unittest.TestCase):
@@ -538,6 +586,10 @@ class TestMainFunction(unittest.TestCase):
 
     @patch("wifi_nmcli_test.delete_test_ap_ssid_connection", new=MagicMock())
     @patch("wifi_nmcli_test.turn_down_nm_connections", new=MagicMock())
+    @patch(
+        "wifi_nmcli_test.turn_down_ap_mode_connections",
+        new=MagicMock(return_value=[]),
+    )
     @patch("wifi_nmcli_test.turn_up_connection", new=MagicMock())
     @patch("wifi_nmcli_test.device_rescan", new=MagicMock())
     @patch(
@@ -555,6 +607,10 @@ class TestMainFunction(unittest.TestCase):
 
     @patch("wifi_nmcli_test.delete_test_ap_ssid_connection", new=MagicMock())
     @patch("wifi_nmcli_test.turn_down_nm_connections", new=MagicMock())
+    @patch(
+        "wifi_nmcli_test.turn_down_ap_mode_connections",
+        new=MagicMock(return_value=[]),
+    )
     @patch("wifi_nmcli_test.turn_up_connection", new=MagicMock())
     @patch("wifi_nmcli_test.device_rescan", new=MagicMock())
     @patch(
@@ -579,6 +635,10 @@ class TestMainFunction(unittest.TestCase):
 
     @patch("wifi_nmcli_test.delete_test_ap_ssid_connection", new=MagicMock())
     @patch("wifi_nmcli_test.turn_down_nm_connections", new=MagicMock())
+    @patch(
+        "wifi_nmcli_test.turn_down_ap_mode_connections",
+        new=MagicMock(return_value=[]),
+    )
     @patch("wifi_nmcli_test.turn_up_connection", new=MagicMock())
     @patch("wifi_nmcli_test.device_rescan", new=MagicMock())
     @patch(
@@ -604,6 +664,10 @@ class TestMainFunction(unittest.TestCase):
         return_value="uuid123",
     )
     @patch("wifi_nmcli_test.turn_down_nm_connections", new=MagicMock())
+    @patch(
+        "wifi_nmcli_test.turn_down_ap_mode_connections",
+        new=MagicMock(return_value=[]),
+    )
     @patch("wifi_nmcli_test.turn_up_connection", new=MagicMock())
     @patch("wifi_nmcli_test.device_rescan", new=MagicMock())
     @patch(

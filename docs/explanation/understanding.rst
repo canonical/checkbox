@@ -80,8 +80,8 @@ Provider
 --------
 
 In order for Checkbox to *see* any jobs, test plans, and other units,
-those units need to be written to a `.pxu` file located in a `unit`
-subdirectory of a provider available in the system.
+those units need to be written to a `.yaml` (or `.pxu`) file located in a
+`units` subdirectory of a provider available in the system.
 
 **RELATIONSHIP: Units are placed in a Provider**
 

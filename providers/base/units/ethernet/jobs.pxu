@@ -83,7 +83,9 @@ id: ethernet/multi_iperf3_nic_device{__index__}_{interface}
 template-id: ethernet/multi_iperf3_nic_device__index___interface
 _summary: Multi-NIC Iperf3 stress testing for NIC {interface}
 estimated_duration: 7400.0
+imports: from com.canonical.plainbox import manifest
 requires:
+ manifest.has_ethernet_adapter == 'True'
  executable.name == 'iperf3'
  executable.name == 'ethtool'
  executable.name == 'nmap'
@@ -123,7 +125,9 @@ id: ethernet/multi_iperf3_nic_underspeed_device{__index__}_{interface}
 template-id: ethernet/multi_iperf3_nic_underspeed_device__index___interface
 _summary: Underspeed Enabled Multi-NIC Iperf3 stress testing for NIC {interface}
 estimated_duration: 7400.0
+imports: from com.canonical.plainbox import manifest
 requires:
+ manifest.has_ethernet_adapter == 'True'
  executable.name == 'iperf3'
  executable.name == 'ethtool'
  executable.name == 'nmap'
@@ -397,6 +401,9 @@ environ:
  TEST_TARGET_IPERF
  LD_LIBRARY_PATH
  INTERFACE_SPEED_OVERRIDE
+imports: from com.canonical.plainbox import manifest
+requires:
+ manifest.has_ethernet_adapter == 'True'
 command: network.py test -i {interface} -t iperf --iperf3 --scan-timeout 3600 --fail-threshold 80 --cpu-load-fail-threshold 90 --runtime 90 --num_runs 4
 _purpose:
  This test uses iperf3 to ensure network devices pass data at an acceptable
@@ -417,6 +424,9 @@ environ:
  TEST_TARGET_IPERF
  LD_LIBRARY_PATH
  INTERFACE_SPEED_OVERRIDE
+imports: from com.canonical.plainbox import manifest
+requires:
+ manifest.has_ethernet_adapter == 'True'
 command: network.py test -i {interface} -t iperf --iperf3 --scan-timeout 3600 --fail-threshold 50 --cpu-load-fail-threshold 90 --runtime 90 --num_runs 4 --reverse
 _purpose:
  This test uses iperf3 to ensure network devices pass data at an acceptable

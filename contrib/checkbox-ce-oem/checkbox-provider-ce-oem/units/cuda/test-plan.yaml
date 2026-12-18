@@ -1,0 +1,12 @@
+id: ce-oem-cuda-automated
+unit: test plan
+name: Prebuilt cuda-samples tests (automated)
+description: |
+  Runs every sample from a prebuilt cuda-samples tree as its own job.
+  Samples listed in the exclude-jobs JSON file still generate jobs but
+  are skipped visibly through their resource skip flag.
+bootstrap_include:
+  - cuda_samples_resource
+include:
+  - ce-oem-cuda/samples-readiness
+  - ce-oem-cuda/sample-category-name

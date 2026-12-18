@@ -99,6 +99,33 @@ directory (if it exists) for local context, commands, and constraints.
   - `firmware_info.py --get-version`: prefer
     `firmware_info.py get-version`.
 
+### Argument parser types
+
+- Every `add_argument()` call on an `argparse.ArgumentParser` (or
+  subparser) that takes a value must pass an explicit `type=`, unless the
+  value really is a plain string. argparse passes values through as `str`
+  when `type=` is left out, so numbers, paths and similar values must be
+  converted by the parser, not later in the script.
+- Use built-in types (`type=int`, `type=float`), `type=Path`, or a small
+  validating function (e.g. one that raises
+  `argparse.ArgumentTypeError` for a value out of range) so invalid input
+  is rejected with a clear usage error.
+- `type=` is not needed for actions that take no value, such as
+  `store_true`, `store_false`, `store_const` and `count`.
+- Do not write elaborate custom parsing functions just to have something
+  to pass to `type=`. Keep `type=` callables short and focused on
+  converting or validating a single value. If the value is a fixed set of
+  strings, use `choices=` and leave it as a plain string. If the input
+  needs heavy parsing (e.g. a structured or multi-part format), prefer
+  splitting it into separate arguments or parsing it after
+  `parse_args()`.
+- Good: `parser.add_argument("--threshold-percentage", type=int)`
+- Bad: `parser.add_argument("--threshold-percentage")` followed by
+  `int(args.threshold_percentage)` later in the script.
+- Bad: a 30-line `type=` function that parses a custom
+  `"key=value;key=value"` mini-language, when separate `--key value`
+  arguments would do.
+
 ### Unit files (PXU / YAML)
 
 - Do not use `template-engine: jinja2` in new or modified units. Jinja2
@@ -264,6 +291,9 @@ Verify these easy-to-miss, project-specific rules when the diff touches them:
   dashed flags only for parameters (see "Test script command-line
   interfaces" above). Do not request changes to the command-line
   interfaces of existing scripts unless the diff modifies them.
+- New or modified `add_argument()` calls that take a non-string value
+  pass an explicit `type=`, and `type=` callables stay small rather than
+  becoming custom parsers (see "Argument parser types" above).
 - **High severity**: a new or modified unit uses Jinja2
   (`template-engine: jinja2`, `{{ ... }}` or `{% ... %}`) in any field
   other than `purpose`, `steps` or `verification`. Flag it, cite

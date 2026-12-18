@@ -1,0 +1,42 @@
+id: client-cert-iot-server-16-04
+name: IoT Client Certification for 16.04 classic images
+unit: test plan
+description: This is classic 16.04
+include: []
+nested_part:
+  - client-cert-iot-server-16-04-manual
+  - client-cert-iot-server-16-04-automated
+certification_status_overrides:
+  - apply blocker to .*
+---
+id: client-cert-iot-server-16-04-manual
+name: IoT Client Certification for 16.04 classic images (Manual Tests)
+unit: test plan
+description: This is classic 16.04
+include: []
+nested_part:
+  # until there is reason to diverge, nest these plans
+  - client-cert-iot-ubuntucore-16-manual
+certification_status_overrides:
+  - apply blocker to .*
+---
+id: client-cert-iot-server-16-04-automated
+name: IoT Client Certification for 16.04 classic images (Automated Tests)
+unit: test plan
+description: This is classic 16.04
+include: []
+nested_part:
+  # until there is reason to diverge, nest these plans
+  - client-cert-iot-ubuntucore-16-automated
+certification_status_overrides:
+  - apply blocker to .*
+---
+id: client-cert-iot-server-16-04-stress
+name: IoT Client Certification for 16.04 classic images (Stress Tests)
+unit: test plan
+description: This is classic 16.04
+include: []
+nested_part:
+  - stress-full
+certification_status_overrides:
+  - apply blocker to .*

@@ -623,7 +623,7 @@ def compare_thermal_snapshots(args: argparse.Namespace):
             "stable_id_upgraded:",
             f"type={before.type}",
             f"{old_id} -> {new_id}",
-            f"name={before.name}"
+            f"name={before.name}",
             f"stable_source={before.stable_source} -> {after.stable_source}",
         )
 

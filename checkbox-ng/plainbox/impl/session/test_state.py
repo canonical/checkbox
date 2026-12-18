@@ -1624,3 +1624,262 @@ class SessionDeviceContextTests(SignalTestCase):
         SessionDeviceContext._update_mandatory_job_list(self_mock)
         self.assertTrue(self_mock.state.update_mandatory_job_list.called)
         self.assertTrue(self_mock.state.update_desired_job_list.called)
+
+
+class SuspendGroupTests(TestCase):
+    """Ordering of the jobs impacted by suspend (the suspend group)."""
+
+    NAMESPACE = "com.canonical.certification"
+    SUSPEND = "suspend/suspend_advanced_auto"
+
+    def make_job(self, partial_id, **kwargs):
+        # ids in the unit data are usually relative to the provider namespace
+        provider = Mock(namespace=self.NAMESPACE)
+        data = {"id": partial_id, "plugin": "shell"}
+        data.update(kwargs)
+        return JobDefinition(
+            data, Origin.get_caller_origin(), provider=provider
+        )
+
+    def solve(self, *jobs):
+        """Add the jobs to a new session, select them all and order them."""
+        session = SessionState([])
+        for job in jobs:
+            session.add_unit(job)
+        problems = session.update_desired_job_list(list(session.job_list))
+        return session, problems
+
+    def order(self, session):
+        return [job.partial_id for job in session.run_list]
+
+    def in_group(self, session):
+        return {job_id.split("::")[1] for job_id in session._suspend_group_ids}
+
+    def assertContiguous(self, order, job_ids):
+        positions = sorted(order.index(job_id) for job_id in job_ids)
+        self.assertEqual(
+            positions, list(range(positions[0], positions[0] + len(job_ids)))
+        )
+
+    def test_flagged_job_and_sibling_run_next_to_suspend(self):
+        job = self.make_job("A", flags=[Suspend.AUTO_FLAG])
+        other = self.make_job("other")
+        session, problems = self.solve(job, other, self.make_job(self.SUSPEND))
+        self.assertEqual(problems, [])
+        order = self.order(session)
+        self.assertEqual(order.index("A") + 1, order.index(self.SUSPEND))
+        self.assertContiguous(order, ["A", self.SUSPEND, "after-suspend-A"])
+        self.assertEqual(
+            self.in_group(session), {"A", self.SUSPEND, "after-suspend-A"}
+        )
+
+    def test_no_suspend_group_without_suspend_job(self):
+        session = SessionState([])
+        job = self.make_job("A", before=[self.SUSPEND])
+        session.add_unit(job)
+        self.assertIn(job.id, session._suspend_impacted_ids)
+        self.assertEqual(session._get_suspend_group_paths([job]), {})
+
+    def test_suspend_impacted_by_field(self):
+        cases = {
+            "depends": ("depends", [self.SUSPEND, "other"]),
+            "after": ("after", [self.SUSPEND]),
+            "before": ("before", [self.SUSPEND]),
+            "qualified": ("depends", [Suspend.AUTO_JOB_ID]),
+            "manual": ("depends", ["suspend/suspend_advanced"]),
+            "pxu": ("depends", "other  " + self.SUSPEND),
+            "pxu_quoted": (
+                "depends",
+                '"{}" other'.format(Suspend.AUTO_JOB_ID),
+            ),
+            "flag": ("flags", [Suspend.MANUAL_FLAG]),
+        }
+        for name, (field, value) in cases.items():
+            with self.subTest(name=name):
+                session = SessionState([])
+                job = self.make_job("A", **{field: value})
+                session.add_unit(job)
+                self.assertIn(job.id, session._suspend_impacted_ids)
+
+    def test_not_suspend_impacted(self):
+        session = SessionState([])
+        job = self.make_job("A", depends=["other"], after=["suspend/other"])
+        session.add_unit(job)
+        self.assertNotIn(job.id, session._suspend_impacted_ids)
+
+    def test_template_parameters_are_applied(self):
+        # The raw value references suspend, the instantiated one doesn't
+        session = SessionState([])
+        job = JobDefinition(
+            {"id": "A_{name}", "plugin": "shell", "depends": "{dep}"},
+            Origin.get_caller_origin(),
+            provider=Mock(namespace=self.NAMESPACE),
+            parameters={"name": "x", "dep": "other"},
+        )
+        session.add_unit(job)
+        self.assertNotIn(job.id, session._suspend_impacted_ids)
+
+    def test_constructor_records_impacted_jobs(self):
+        job = self.make_job("A", depends=[self.SUSPEND])
+        session = SessionState([job, self.make_job(self.SUSPEND)])
+        self.assertIn(job.id, session._suspend_impacted_ids)
+
+    def test_removed_job_is_forgotten(self):
+        session = SessionState([])
+        job = self.make_job("A", depends=[self.SUSPEND])
+        session.add_unit(job)
+        session.remove_unit(job)
+        self.assertNotIn(job.id, session._suspend_impacted_ids)
+
+    def test_declared_group_is_kept_whole(self):
+        flagged = self.make_job("G_1", group="G", flags=[Suspend.AUTO_FLAG])
+        unrelated = self.make_job("G_2", group="G")
+        session, problems = self.solve(
+            flagged,
+            self.make_job("other"),
+            unrelated,
+            self.make_job(self.SUSPEND),
+        )
+        self.assertEqual(problems, [])
+        self.assertContiguous(self.order(session), ["G_1", "G_2"])
+        self.assertIn("G_2", self.in_group(session))
+
+    def test_jobs_are_not_modified(self):
+        # The same units can be used by several sessions
+        job = self.make_job("A", group="G", flags=[Suspend.AUTO_FLAG])
+        suspend = self.make_job(self.SUSPEND)
+        for _ in range(2):
+            session, problems = self.solve(job, suspend)
+            self.assertEqual(problems, [])
+            self.assertIn("A", self.in_group(session))
+            self.assertEqual(job.get_group_path(), ["G"])
+            self.assertEqual(
+                session.job_state_map[
+                    self.NAMESPACE + "::after-suspend-A"
+                ].job.group,
+                "after-suspend-G",
+            )
+
+    def test_siblings_data_is_not_modified(self):
+        job = self.make_job(
+            "A",
+            flags=[Suspend.AUTO_FLAG],
+            siblings=[{"id": "A-other", "summary": "other"}],
+        )
+        for _ in range(2):
+            SessionState([]).add_unit(job)
+        self.assertEqual(len(job._data["siblings"]), 1)
+
+    def test_reboot_before_suspend_stays_in_group(self):
+        reboot = self.make_job("R", flags=["noreturn"], before=[self.SUSPEND])
+        check = self.make_job("V", depends=[self.SUSPEND])
+        session, problems = self.solve(
+            check, reboot, self.make_job(self.SUSPEND)
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(self.order(session), ["R", self.SUSPEND, "V"])
+        self.assertIn("R", self.in_group(session))
+
+    def test_reboot_after_suspend_runs_after_group(self):
+        reboot = self.make_job("R", flags=["noreturn"], depends=[self.SUSPEND])
+        check = self.make_job("V", depends=[self.SUSPEND])
+        with self.assertLogs("plainbox.session.state", "INFO") as logs:
+            session, problems = self.solve(
+                reboot, check, self.make_job(self.SUSPEND)
+            )
+        self.assertEqual(problems, [])
+        self.assertEqual(self.order(session), [self.SUSPEND, "V", "R"])
+        self.assertNotIn("R", self.in_group(session))
+        self.assertIn("reboots the machine after suspend", logs.output[0])
+
+    def test_job_after_excluded_reboot_is_kept(self):
+        # B needs both suspend and the reboot: it can't be in the group but
+        # it must not be dropped either
+        reboot = self.make_job("R", flags=["noreturn"], depends=[self.SUSPEND])
+        after_reboot = self.make_job("B", depends=[self.SUSPEND, "R"])
+        session, problems = self.solve(
+            after_reboot, reboot, self.make_job(self.SUSPEND)
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(self.order(session), [self.SUSPEND, "R", "B"])
+        self.assertEqual(self.in_group(session), {self.SUSPEND})
+
+    def test_declared_reboot_after_suspend_is_left_out(self):
+        # Declaring the suspend group doesn't bypass the reboot rule
+        reboot = self.make_job(
+            "R",
+            flags=["noreturn"],
+            depends=[self.SUSPEND],
+            group=[Suspend.GROUP, "sub"],
+        )
+        check = self.make_job(
+            "V", depends=["R", self.SUSPEND], group=Suspend.GROUP
+        )
+        other = self.make_job("W", depends=[self.SUSPEND])
+        session, problems = self.solve(
+            check, reboot, other, self.make_job(self.SUSPEND)
+        )
+        self.assertEqual(problems, [])
+        self.assertEqual(self.order(session), [self.SUSPEND, "W", "R", "V"])
+
+    def test_reboot_between_two_suspend_jobs_is_left_out(self):
+        # Running before the manual suspend job is not enough: R also runs
+        # after the automated one
+        auto = self.make_job(self.SUSPEND)
+        reboot = self.make_job(
+            "R",
+            flags=["noreturn"],
+            after=[self.SUSPEND],
+            before=["suspend/suspend_advanced"],
+        )
+        manual = self.make_job("suspend/suspend_advanced")
+        check = self.make_job("V", depends=["suspend/suspend_advanced"])
+        session, problems = self.solve(auto, reboot, manual, check)
+        self.assertEqual(problems, [])
+        self.assertNotIn("R", self.in_group(session))
+        self.assertEqual(
+            self.order(session),
+            [self.SUSPEND, "R", "suspend/suspend_advanced", "V"],
+        )
+
+    def test_declared_group_of_excluded_reboot_is_kept_whole(self):
+        impacted = self.make_job("A", depends=[self.SUSPEND], group="G")
+        reboot = self.make_job(
+            "R", depends=["A"], flags=["noreturn"], group="G"
+        )
+        check = self.make_job("V", depends=[self.SUSPEND])
+        session, problems = self.solve(
+            impacted, reboot, check, self.make_job(self.SUSPEND)
+        )
+        self.assertEqual(problems, [])
+        self.assertContiguous(self.order(session), ["A", "R"])
+        self.assertEqual(self.in_group(session), {self.SUSPEND, "V"})
+
+    def test_job_between_members_joins_group(self):
+        # A runs before suspend and X between them: without X in the group
+        # the jobs could not be ordered
+        first = self.make_job("A", before=[self.SUSPEND])
+        between = self.make_job("X", depends=["A"])
+        suspend = self.make_job(self.SUSPEND, depends=["X"])
+        session, problems = self.solve(first, between, suspend)
+        self.assertEqual(problems, [])
+        self.assertEqual(self.order(session), ["A", "X", self.SUSPEND])
+        self.assertIn("X", self.in_group(session))
+
+    def test_suspend_group_is_dropped_if_it_creates_a_cycle(self):
+        # X runs after A and before suspend, but is (wrongly) kept out of
+        # the group: only the grouping must be dropped, not the jobs
+        first = self.make_job("A", before=[self.SUSPEND])
+        between = self.make_job("X", depends=["A"])
+        suspend = self.make_job(self.SUSPEND, depends=["X"])
+        paths = {
+            first.id: [Suspend.GROUP],
+            suspend.id: [Suspend.GROUP],
+        }
+        with patch.object(
+            SessionState, "_get_suspend_group_paths", return_value=paths
+        ), self.assertLogs("plainbox.session.state", "WARNING") as logs:
+            session, problems = self.solve(first, between, suspend)
+        self.assertEqual(problems, [])
+        self.assertEqual(self.order(session), ["A", "X", self.SUSPEND])
+        self.assertIn("suspend group can't be used", logs.output[0])

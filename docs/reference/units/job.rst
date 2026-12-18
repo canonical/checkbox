@@ -467,6 +467,8 @@ Following fields may be used by the job unit:
     .. note::
         If the sibling definition depends on one of the suspend jobs, Checkbox
         will make sure the original job runs **before** the suspend job.
+        Both jobs also run in the ``suspend`` group, see
+        :ref:`suspend-group`.
 
     .. warning::
 

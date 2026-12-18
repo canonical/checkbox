@@ -329,3 +329,45 @@ class OrderingNestedGroupsTemplate(Scenario):
             r".*nested_groups_template_sub_B_2\n"
         ),
     ]
+
+
+@tag("ordering", "suspend")
+class OrderingSuspendGroup(Scenario):
+    """
+    Run the jobs impacted by suspend as one block with the suspend job.
+
+    The suspend job is disabled in the manifest so it is never run, only
+    ordered. The jobs after it are reported as not started, hence the
+    assertions only check the order of the jobs, not their outcome.
+    """
+
+    launcher = textwrap.dedent("""
+        [launcher]
+        launcher_version = 1
+        stock_reports = text
+        [test plan]
+        unit = 2021.com.canonical.certification::ordering_suspend_group
+        forced = yes
+        [test selection]
+        forced = yes
+        [manifest]
+        com.canonical.certification::has_suspend_support = false
+        [ui]
+        type = silent
+        """)
+    steps = [
+        Start(),
+        # The declared group of suspend_group_A moves with it, and the
+        # unrelated job doesn't run between them and suspend. The report
+        # shows the summary of the jobs that have one.
+        AssertPrinted(
+            r"(?m)"
+            r"^.*: suspend_group_A\n"
+            r"^.*: suspend_group_B\n"
+            r"^.*: Automated test of suspend function\n"
+            r"(^.*: (suspend_group_A after suspend \(S3\)"
+            r"|suspend_group_check)\n){2}"
+            r"^.*: suspend_group_unrelated$"
+        ),
+        AssertRetCode(0),
+    ]

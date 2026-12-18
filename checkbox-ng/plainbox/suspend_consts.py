@@ -27,3 +27,6 @@ class Suspend:
     MANUAL_JOB_ID = "com.canonical.certification::suspend/suspend_advanced"
     AUTO_FLAG = "also-after-suspend"
     MANUAL_FLAG = "also-after-suspend-manual"
+    # Group of the jobs that must run next to suspend, see
+    # SessionState._get_suspend_group_paths
+    GROUP = "suspend"

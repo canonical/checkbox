@@ -21,8 +21,7 @@ class ThermalMonitorTest(unittest.TestCase):
         Checking Thermal zone file exists
         """
         mock_results = ["apcitz", "enabled", "32000"]
-        expected_result = ["fake-thermal"]
-        expected_result.extend(mock_results)
+        expected_result = ["fake-thermal", "apcitz", "enabled", 32000]
         mock_file.return_value = True
         mock_text.side_effect = mock_results
 
@@ -246,8 +245,8 @@ class ThermalMonitorTest(unittest.TestCase):
             after.write_text(after_data)
 
             args = argparse.Namespace(
-                before=str(before),
-                after=str(after),
+                before=before,
+                after=after,
                 allow_legacy_id_upgrade=False,
                 fail_on_diff=False,
             )
@@ -275,6 +274,38 @@ class ThermalMonitorTest(unittest.TestCase):
         )
         self.assertIn(
             "new_after: type=ddr stable_id=sid-c name=thermal_zone3",
+            output,
+        )
+
+    def test_compare_thermal_snapshots_legacy_id_upgrade_output(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            before = Path(tmpdir).joinpath("before.tsv")
+            after = Path(tmpdir).joinpath("after.tsv")
+            before.write_text("old-id\tthermal_zone1\tcpu\t/old/cpu\n")
+            after.write_text("new-id\tthermal_zone1\tcpu\t/new/cpu\n")
+
+            args = argparse.Namespace(
+                before=before,
+                after=after,
+                allow_legacy_id_upgrade=True,
+                fail_on_diff=False,
+            )
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                thermal_sensor_test.compare_thermal_snapshots(args)
+                output = stdout.getvalue()
+
+        self.assertIn(
+            (
+                "summary: before=1 after=1 missing=0 new=0 "
+                "stable_id_upgraded=1 identity_changed=0 renumbered=0"
+            ),
+            output,
+        )
+        self.assertIn(
+            (
+                "stable_id_upgraded: type=cpu old-id -> new-id "
+                "name=thermal_zone1 stable_source=/old/cpu -> /new/cpu\n"
+            ),
             output,
         )
 
@@ -351,6 +382,18 @@ class StableIdentityTest(unittest.TestCase):
             "{}\tthermal_zone1 thermal_zone2\tx86_pkg_temp\t"
             "x86_pkg_temp\n".format(pkg_id),
             out.getvalue(),
+        )
+
+    def test_snapshot_writes_to_output_path(self):
+        pkg_id = self._nova_lake_zones()
+        output = self.root.joinpath("snapshot.tsv")
+        thermal_sensor_test.snapshot_thermal_zones(
+            argparse.Namespace(output=output)
+        )
+        self.assertIn(
+            "{}\tthermal_zone1 thermal_zone2\tx86_pkg_temp\t"
+            "x86_pkg_temp\n".format(pkg_id),
+            output.read_text(),
         )
 
     def test_monitor_fails_when_any_zone_in_group_fails(self):
@@ -613,3 +656,7 @@ class KeepPoweredTest(unittest.TestCase):
             self._failing_restore, body_error="Error: test failed"
         )
         self.assertEqual(error, "Error: test failed")
+
+
+if __name__ == "__main__":
+    unittest.main()

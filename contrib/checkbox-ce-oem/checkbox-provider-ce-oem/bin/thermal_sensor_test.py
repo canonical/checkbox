@@ -571,7 +571,7 @@ def snapshot_thermal_zones(args: argparse.Namespace):
     if args.output is None:
         print(snapshot, end="")
     else:
-        Path(args.output).write_text(snapshot)
+        args.output.write_text(snapshot)
 
 
 def compare_thermal_snapshots(args: argparse.Namespace):
@@ -717,7 +717,7 @@ def register_arguments():
     snapshot_parser.add_argument(
         "-o",
         "--output",
-        type=str,
+        type=Path,
         default=None,
         help="Write snapshot to a TSV file",
     )

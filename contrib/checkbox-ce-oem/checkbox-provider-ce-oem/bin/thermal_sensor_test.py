@@ -146,7 +146,7 @@ class ThermalMonitor:
         )
 
     @property
-    def cdev_types(self):
+    def cdev_types(self) -> "Sequence[str]":
         """Sorted tuple of cooling device types bound to this zone.
 
         Cooling devices are discovered via cdev* symlinks.

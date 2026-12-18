@@ -477,6 +477,68 @@ class StableIdentityTest(unittest.TestCase):
         )
         self.assertIn("testable_stable_id: {}".format(node.stable_id), output)
 
+    def _enodata_for(self, *zone_names):
+        real_read_text = Path.read_text
+
+        def read_text(path, *a, **kw):
+            if path.name == "temp" and path.parent.name in zone_names:
+                raise OSError(errno.ENODATA, "No data available")
+            return real_read_text(path, *a, **kw)
+
+        return mock.patch.object(
+            Path, "read_text", autospec=True, side_effect=read_text
+        )
+
+    def _dump_group_with_enodata(self, *zone_names):
+        pkg_id = self._nova_lake_zones()
+        env = {"TZ_ALLOW_NO_DATA": "all"}
+        with mock.patch.dict("os.environ", env, clear=True):
+            with self._enodata_for(*zone_names):
+                with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    thermal_sensor_test.dump_thermal_zones(None)
+        return pkg_id, out.getvalue()
+
+    def test_dump_keeps_group_testable_when_one_zone_has_data(self):
+        pkg_id, output = self._dump_group_with_enodata("thermal_zone1")
+        self.assertIn("testable_stable_id: {}\n".format(pkg_id), output)
+
+    def test_dump_skips_group_when_no_zone_has_data(self):
+        pkg_id, output = self._dump_group_with_enodata(
+            "thermal_zone1", "thermal_zone2"
+        )
+        self.assertNotIn("testable_stable_id: {}\n".format(pkg_id), output)
+
+    def _monitor_group_with_enodata(self, *zone_names):
+        pkg_id = self._nova_lake_zones()
+        args = argparse.Namespace(
+            name=None,
+            stable_id=pkg_id,
+            zone_type="x86_pkg_temp",
+            duration=1,
+            extra_commands="true",
+        )
+        env = {"TZ_ALLOW_NO_DATA": "all"}
+        with mock.patch.dict("os.environ", env, clear=True):
+            with self._enodata_for(*zone_names):
+                with mock.patch.object(
+                    thermal_sensor_test,
+                    "monitor_zone",
+                    side_effect=SystemExit("Error: stuck"),
+                ) as mocked:
+                    with self.assertRaises(SystemExit):
+                        thermal_sensor_test.thermal_monitor_test(args)
+        return [c.args[0] for c in mocked.call_args_list]
+
+    def test_monitor_tests_readable_zones_of_no_data_group(self):
+        monitored = self._monitor_group_with_enodata("thermal_zone1")
+        self.assertEqual(monitored, ["thermal_zone2"])
+
+    def test_monitor_tests_all_zones_when_none_has_data(self):
+        monitored = self._monitor_group_with_enodata(
+            "thermal_zone1", "thermal_zone2"
+        )
+        self.assertEqual(monitored, ["thermal_zone1", "thermal_zone2"])
+
     def test_monitor_fails_clearly_on_enodata(self):
         self._zone("thermal_zone0", "gpu-thermal")
         args = argparse.Namespace(

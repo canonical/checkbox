@@ -108,7 +108,8 @@ unit:
   generated. Per-zone fields such as `name` list one space-separated value
   per zone.
 - `monitor --stable-id` checks every zone in the group and fails if any of
-  them fails.
+  them fails. A zone without data that `TZ_ALLOW_NO_DATA` allows is left
+  out; the other zones of the group are still checked.
 - `snapshot` writes one row for the group, listing all its zones, so a zone
   that disappears or is renumbered after resume is reported by `compare`.
 
@@ -211,7 +212,9 @@ TZ_ALLOW_NO_DATA=cv0-thermal|cv1-thermal|cv2-thermal
 The `thermal_zones` resource then reports `testable_stable_id: none` for a
 listed zone that has no data at discovery, and its temperature job, which
 requires `thermal_zones.testable_stable_id == "<its stable_id>"`, is skipped.
-Listed zones that do report data are tested normally.
+Listed zones that do report data are tested normally. For a group of zones
+that share a `stable_id`, the job is skipped only when no zone of the group
+has data; otherwise it runs and checks every zone that has data.
 
 ## Configuring `TZ_KEEP_POWERED`
 

@@ -324,6 +324,17 @@ def _keep_powered_devices(zone_type: str) -> "list[str]":
     return []
 
 
+def _no_data_allowed(zone_type: str) -> bool:
+    """True when a zone of zone_type may be skipped for having no data.
+
+    Zones in TZ_KEEP_POWERED are powered for the test, so no data while
+    idle does not make them skippable.
+    """
+    return _zone_type_listed(
+        "TZ_ALLOW_NO_DATA", zone_type
+    ) and not _keep_powered_devices(zone_type)
+
+
 def _write_power_control(control: Path, value: str):
     """Write power/control in a child process.
 
@@ -458,6 +469,28 @@ def monitor_temperature_change(
         raise SystemExit(1)
 
 
+def _drop_allowed_no_data_zones(zone_names: "list[str]") -> "list[str]":
+    """Leave out zones that allowed to have no data
+
+    If no zone is left, all zones are kept so the test fails on the missing
+    data instead of passing without testing anything.
+    """
+    if not os.getenv("TZ_ALLOW_NO_DATA", "").strip():
+        return zone_names
+    zones_kept: "list[str]" = []
+    for name in zone_names:
+        node = ThermalMonitor(name)
+        if _no_data_allowed(node.type) and not node.temperature_available:
+            logger.info(
+                "# Skip %s (%s): no data, allowed by TZ_ALLOW_NO_DATA",
+                name,
+                node.type,
+            )
+            continue
+        zones_kept.append(name)
+    return zones_kept or zone_names
+
+
 def thermal_monitor_test(args: argparse.Namespace):
     if args.name is not None:
         names = [args.name]
@@ -479,6 +512,7 @@ def thermal_monitor_test(args: argparse.Namespace):
     else:
         cmd = args.extra_commands
 
+    names = _drop_allowed_no_data_zones(names)
     if len(names) == 1:
         monitor_zone(names[0], args.duration, cmd)
         return
@@ -531,13 +565,12 @@ def monitor_zone(target_name: str, duration: int, cmd: str):
 def dump_thermal_zones(args: argparse.Namespace):
     for stable_id, nodes in group_thermal_zones().items():
         first = nodes[0]
-        available = all(node.temperature_available for node in nodes)
-        # TZ_SKIP always skips; zones in TZ_KEEP_POWERED are powered for
-        # the test, so no data while idle does not make them skippable
+        node_available = [node.temperature_available for node in nodes]
+        available = all(node_available)
+        # TZ_SKIP always skips; TZ_ALLOW_NO_DATA only skips a group when
+        # none of its zones has data, readable zones are still tested
         skip = _zone_type_listed("TZ_SKIP", first.type) or (
-            not available
-            and _zone_type_listed("TZ_ALLOW_NO_DATA", first.type)
-            and not _keep_powered_devices(first.type)
+            not any(node_available) and _no_data_allowed(first.type)
         )
         # testable_stable_id lets a job gate on its own zone with a single
         # comparison; plainbox evaluates each comparison of a requires

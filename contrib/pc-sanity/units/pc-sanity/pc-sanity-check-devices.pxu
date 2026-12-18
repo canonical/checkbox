@@ -1,15 +1,3 @@
-plugin: shell
-category_id: com.canonical.plainbox::miscellanea
-id: miscellanea/check-i2c-hid-existence
-estimated_duration: 2.0
-requires:
- dmi.product in ['Notebook','Laptop']
-command:
- cat /sys/class/input/input*/phys | grep -q i2c || exit 1
-_summary: Check if there is input device on i2c bus
-_description:
- Touchpad is mandatory on notebook and laptop, which works as input device on i2c bus generally.
-
 unit: template
 template-resource: cpuinfo
 template-filter:

@@ -56,7 +56,8 @@ that does not answer cannot hide this result.
 ## `lenovo_tac_handle`
 
 Resource job. Sends `GET_VERSION` to each `/dev/tacN` and prints one record
-for each node and each key handle that is not ignored:
+for each node and each key handle of its TAC hardware base that is not
+ignored:
 
 ```
 node: tac0
@@ -64,8 +65,11 @@ handle: 0x8000
 base: LA1
 ```
 
-`base` is `LA1`, `LA3`, or `unknown` when the TAC does not answer
-`GET_VERSION`. Ignored handles are listed on stderr. The job fails when
+A base without key commands (LA3) gets no records, so no key-lifecycle jobs.
+When the TAC does not answer `GET_VERSION`, `base` is `unknown` and the
+records are printed for handles `0x8000`-`0x8007`, so that the jobs are made
+and fail with the reason instead of being skipped. Ignored handles and bases
+without key commands are listed on stderr. The job fails when
 `LENOVO_TAC_IGNORE_HANDLES` has a value that is not valid.
 
 ## `lenovo-tac/{node}-key-lifecycle-{handle}`
@@ -74,9 +78,8 @@ Template job, generated from `lenovo_tac_handle`, for example
 `lenovo-tac/tac0-key-lifecycle-0x8003`. It is **destructive**: it writes keys
 to the TAC. The job:
 
-1. Checks that the TAC is LA1 based. An LA3 TAC has no commands to read keys
-   back, so no jobs are generated for it. For `base: unknown`, jobs are
-   generated and fail with the reason.
+1. Checks that the TAC base has key commands (LA1) and that the handle is
+   valid for that base.
 2. Checks with `GET_ID` that the handle is empty. If it holds a key, the job
    fails and does not change the key.
 3. Sends `PROVISION` with a random password and ID until the TAC returns the
@@ -122,6 +125,30 @@ sudo lenovo_tac.py resource
 sudo lenovo_tac.py version --node tac0
 sudo lenovo_tac.py get-id --node tac0 --handle 0x8000
 sudo lenovo_tac.py lifecycle --node tac0 --handle 0x8003   # destructive
+```
+
+## Supported TAC hardware bases
+
+`GET_VERSION` (`0x5A`) returns the base ID. The script selects the class of
+that base, and the class keeps the values from the specification:
+
+| Base ID | Class    | Key commands                                   | Key lifecycle jobs |
+|---------|----------|------------------------------------------------|--------------------|
+| `1`     | `TacLA1` | `0xCA` provision, `0xCB` get key, `0xCC` get ID, `0xCD` clear | yes |
+| `3`     | `TacLA3` | none (only clear and enable commands)          | no                 |
+
+To add a new base, add one subclass in `bin/lenovo_tac.py`: of `KeyStoreTac`
+when the base has the key commands, else of `Tac`. Set `BASE_ID`, `NAME` and
+the values that are different from the defaults (`HANDLES`, command codes,
+lengths, status values). The subclass registers itself; the resource job,
+the jobs and the test plans do not change. For example, a base that uses
+the LA1 commands with 16 key handles:
+
+```python
+class TacLA5(TacLA1):
+    BASE_ID = 5
+    NAME = "LA5"
+    HANDLES = range(0x8000, 0x8010)
 ```
 
 ## Test plans

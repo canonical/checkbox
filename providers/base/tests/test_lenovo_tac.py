@@ -71,113 +71,153 @@ class LenovoTacTests(unittest.TestCase):
         p = patch("sys.stdout", new_callable=io.StringIO)
         self.out = p.start()
         self.addCleanup(p.stop)
+        self.node = lenovo_tac.TacNode("tac0")
 
-    def test_version_unknown_base(self):
+    def resource(self, names=("tac0",), env=None):
+        nodes = [lenovo_tac.TacNode(n) for n in names]
+        with patch.dict("os.environ", env or {}), patch(
+            "lenovo_tac.TacNode.find", return_value=nodes
+        ), patch("sys.stderr", new_callable=io.StringIO) as err:
+            lenovo_tac.resource()
+        return self.out.getvalue(), err.getvalue()
+
+    def test_probe_selects_base_class(self):
+        self.assertIsInstance(
+            lenovo_tac.Tac.probe(self.node), lenovo_tac.TacLA1
+        )
+        self.tac.base = 3
+        self.assertIsInstance(
+            lenovo_tac.Tac.probe(self.node), lenovo_tac.TacLA3
+        )
+
+    def test_probe_unknown_base(self):
         self.tac.base = 4
-        with self.assertRaises(SystemExit) as cm:
-            lenovo_tac.get_version("tac0")
+        with self.assertRaises(lenovo_tac.TacError) as cm:
+            lenovo_tac.Tac.probe(self.node)
         self.assertIn("unknown", str(cm.exception))
+
+    def test_new_base_needs_only_a_subclass(self):
+        class TacLA5(lenovo_tac.KeyStoreTac):
+            BASE_ID = 5
+            NAME = "LA5"
+            HANDLES = range(0x9000, 0x9002)
+
+        self.addCleanup(lenovo_tac.Tac._bases.pop, 5)
+        self.tac.base = 5
+        self.assertIsInstance(lenovo_tac.Tac.probe(self.node), TacLA5)
+        out, _ = self.resource()
+        self.assertEqual(out.count("base: LA5"), 2)
+        self.assertIn("handle: 0x9001", out)
+        self.assertIn(0x9001, lenovo_tac.Tac.known_handles())
+
+    def test_base_id_defined_twice(self):
+        with self.assertRaises(TypeError):
+            type("TacDup", (lenovo_tac.Tac,), {"BASE_ID": 1})
 
     def test_la3_has_no_key_commands(self):
         self.tac.base = 3
-        with self.assertRaises(SystemExit) as cm:
-            lenovo_tac.lifecycle("/dev/tac0", 0x8000)
+        with self.assertRaises(lenovo_tac.TacError) as cm:
+            lenovo_tac.lifecycle(self.node, 0x8000)
         self.assertIn("LA3", str(cm.exception))
         self.assertEqual(self.tac.request, b"\x5a")
 
     def test_transact_rejects_size_mismatch(self):
         with patch("lenovo_tac.os.read", return_value=b"\x08\0\0\0\1"):
-            with self.assertRaises(SystemExit):
-                lenovo_tac.transact(b"\x5a", "tac0")
+            with self.assertRaises(lenovo_tac.TacError):
+                self.node.transact(b"\x5a")
+
+    def test_handle_out_of_range(self):
+        with self.assertRaises(lenovo_tac.TacError) as cm:
+            lenovo_tac.lifecycle(self.node, 0x8008)
+        self.assertIn("0x8000-0x8007", str(cm.exception))
 
     def test_lifecycle_first_handle(self):
-        lenovo_tac.lifecycle("/dev/tac0", 0x8000)
+        lenovo_tac.lifecycle(self.node, 0x8000)
         self.assertEqual(self.tac.handles, {})
         self.assertIn("PASS", self.out.getvalue())
 
     def test_lifecycle_reaches_target_and_keeps_production_key(self):
         self.tac.handles[0x8000] = PROD
-        lenovo_tac.lifecycle("/dev/tac0", 0x8002)
+        lenovo_tac.lifecycle(self.node, 0x8002)
         self.assertEqual(self.tac.handles, {0x8000: PROD})
         self.assertIn("handle 0x8001", self.out.getvalue())
 
     def test_lifecycle_refuses_handle_with_key(self):
         self.tac.handles[0x8003] = PROD
-        with self.assertRaises(SystemExit) as cm:
-            lenovo_tac.lifecycle("/dev/tac0", 0x8003)
+        with self.assertRaises(lenovo_tac.TacError) as cm:
+            lenovo_tac.lifecycle(self.node, 0x8003)
         self.assertIn("tac0:0x8003", str(cm.exception))
         self.assertEqual(self.tac.handles, {0x8003: PROD})
 
     def test_lifecycle_clears_created_keys_on_failure(self):
         self.tac.handles[0x8000] = PROD
-        with patch("lenovo_tac.get_key", return_value=None):
-            with self.assertRaises(SystemExit):
-                lenovo_tac.lifecycle("/dev/tac0", 0x8001)
+        with patch.object(lenovo_tac.TacLA1, "get_key", return_value=None):
+            with self.assertRaises(lenovo_tac.TacError):
+                lenovo_tac.lifecycle(self.node, 0x8001)
         self.assertEqual(self.tac.handles, {0x8000: PROD})
 
-    def test_lifecycle_tac_not_ready(self):
+    def test_main_reports_tac_not_ready(self):
         self.tac.ready = False
         with self.assertRaises(SystemExit) as cm:
-            lenovo_tac.lifecycle("/dev/tac0", 0x8000)
-        self.assertIn("0x81", str(cm.exception))
+            lenovo_tac.main(["lifecycle", "--handle", "0x8000"])
+        self.assertIn("FAIL: PROVISION failed, status 0x81", str(cm.exception))
+        self.assertIn("not ready", str(cm.exception))
 
     def test_resource_skips_ignored_handles(self):
         env = {"LENOVO_TAC_IGNORE_HANDLES": "tac0:0x8000, 0x8007"}
-        nodes = [Path("/dev/tac0"), Path("/dev/tac1")]
-        with patch.dict("os.environ", env), patch(
-            "lenovo_tac.find_nodes", return_value=nodes
-        ), patch("sys.stderr", new_callable=io.StringIO):
-            lenovo_tac.resource()
-        records = self.out.getvalue().strip().split("\n\n")
+        out, err = self.resource(("tac0", "tac1"), env)
+        records = out.strip().split("\n\n")
         self.assertEqual(len(records), 7 + 6)
-        self.assertNotIn("node: tac0\nhandle: 0x8000", self.out.getvalue())
+        self.assertNotIn("node: tac0\nhandle: 0x8000", out)
         self.assertIn("node: tac1\nhandle: 0x8000\nbase: LA1", records)
+        self.assertIn("tac0 handle 0x8000: ignored", err)
 
     def test_resource_unknown_base_when_tac_silent(self):
-        with patch(
-            "lenovo_tac.find_nodes", return_value=[Path("/dev/tac0")]
-        ), patch("lenovo_tac.os.read", return_value=b""), patch(
-            "sys.stderr", new_callable=io.StringIO
-        ):
-            lenovo_tac.resource()
-        self.assertIn("base: unknown", self.out.getvalue())
+        with patch("lenovo_tac.os.read", return_value=b""):
+            out, _ = self.resource()
+        self.assertEqual(out.count("base: unknown"), 8)
+
+    def test_resource_no_records_without_key_store(self):
+        self.tac.base = 3
+        out, err = self.resource()
+        self.assertEqual(out, "")
+        self.assertIn("LA3 TAC has no key store", err)
 
 
 class LenovoTacHelperTests(unittest.TestCase):
     def test_parse_ignore(self):
+        handles = range(0x8000, 0x8008)
         self.assertEqual(
-            lenovo_tac.parse_ignore(" tac1:0x8003,0x8000 "),
+            lenovo_tac.parse_ignore(" tac1:0x8003,0x8000 ", handles),
             {("tac1", 0x8003), (None, 0x8000)},
         )
         for bad in ("0x8008", "tacx:0x8000", "key0"):
-            with self.assertRaises(ValueError):
-                lenovo_tac.parse_ignore(bad)
+            with self.assertRaises(lenovo_tac.TacError):
+                lenovo_tac.parse_ignore(bad, handles)
 
     def test_resource_bad_ignore_list_fails(self):
         with patch.dict("os.environ", {"LENOVO_TAC_IGNORE_HANDLES": "0x9000"}):
             with self.assertRaises(SystemExit):
-                lenovo_tac.resource()
+                lenovo_tac.main(["resource"])
 
     def test_find_nodes(self):
         with tempfile.TemporaryDirectory() as tmp:
             for name in ("tac1", "tac0", "tacx", "tty0"):
                 (Path(tmp) / name).touch()
-            with patch("lenovo_tac.DEV_DIR", Path(tmp)):
+            with patch.object(lenovo_tac.TacNode, "DEV_DIR", Path(tmp)):
+                nodes = lenovo_tac.TacNode.find()
+                self.assertEqual([n.name for n in nodes], ["tac0", "tac1"])
                 self.assertEqual(
-                    lenovo_tac.find_nodes(),
-                    [Path(tmp) / "tac0", Path(tmp) / "tac1"],
-                )
-                self.assertEqual(
-                    lenovo_tac.node_path("tac0"), Path(tmp) / "tac0"
+                    lenovo_tac.TacNode("tac0").path, Path(tmp) / "tac0"
                 )
             self.assertEqual(
-                lenovo_tac.node_path("/dev/tac2"), Path("/dev/tac2")
+                lenovo_tac.TacNode("/dev/tac2").path, Path("/dev/tac2")
             )
 
-    @patch("lenovo_tac.find_nodes", return_value=[])
+    @patch("lenovo_tac.TacNode.find", return_value=[])
     def test_check_interface_without_node(self, _):
         with self.assertRaises(SystemExit) as cm:
-            lenovo_tac.check_interface()
+            lenovo_tac.main(["check-interface"])
         self.assertIn("/dev/tac", str(cm.exception))
 
     @patch("lenovo_tac.lifecycle")
@@ -185,8 +225,15 @@ class LenovoTacHelperTests(unittest.TestCase):
     def test_main_dispatch(self, show, life):
         lenovo_tac.main(["get-id", "--node", "tac1", "--handle", "0x8001"])
         lenovo_tac.main(["lifecycle", "--handle", "0x8007"])
-        show.assert_called_once_with(0x8001, Path("/dev/tac1"))
-        life.assert_called_once_with(Path("/dev/tac0"), 0x8007)
+        node, handle = show.call_args[0]
+        self.assertEqual((node.path, handle), (Path("/dev/tac1"), 0x8001))
+        node, handle = life.call_args[0]
+        self.assertEqual((node.path, handle), (Path("/dev/tac0"), 0x8007))
+
+    def test_main_rejects_bad_handle(self):
+        with patch("sys.stderr", new_callable=io.StringIO):
+            with self.assertRaises(SystemExit):
+                lenovo_tac.main(["get-id", "--handle", "zz"])
 
 
 if __name__ == "__main__":

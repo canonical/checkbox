@@ -444,18 +444,14 @@ def probe_quietly(node):
 
 
 def resource():
-    """Print one record per TAC node and key handle to test."""
+    """Print one record per TAC node and key handle."""
     ignored = parse_ignore(os.environ.get(IGNORE_ENV, ""), Tac.known_handles())
     for node in TacNode.find():
         tac = probe_quietly(node)
-        if tac is not None and not isinstance(tac, KeyStoreTac):
-            print(
-                "{}: {} TAC has no key store, no key handles to test".format(
-                    node.name, tac.NAME
-                ),
-                file=sys.stderr,
-            )
-            continue
+        if tac is None:
+            key_store = "unknown"
+        else:
+            key_store = "yes" if isinstance(tac, KeyStoreTac) else "no"
         # A TAC that does not answer gets the handles of all known bases,
         # so that its jobs are made and fail instead of being skipped
         handles = tac.HANDLES if tac else sorted(Tac.known_handles())
@@ -469,6 +465,7 @@ def resource():
             print("node: {}".format(node.name))
             print("handle: 0x{:04x}".format(handle))
             print("base: {}".format(tac.NAME if tac else "unknown"))
+            print("key_store: {}".format(key_store))
             print()
 
 

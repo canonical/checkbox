@@ -63,20 +63,24 @@ ignored:
 node: tac0
 handle: 0x8000
 base: LA1
+key_store: yes
 ```
 
-A base without key commands (LA3) gets no records, so no key-lifecycle jobs.
-When the TAC does not answer `GET_VERSION`, `base` is `unknown` and the
-records are printed for the key handles of all the known bases
-(`0x8000`-`0x8007` today), so that the jobs are made
-and fail with the reason instead of being skipped. Ignored handles and bases
-without key commands are listed on stderr. The job fails when
-`LENOVO_TAC_IGNORE_HANDLES` has a value that is not valid.
+`key_store` is `yes` for a base with the key commands (LA1) and `no` for a
+base without them (LA3). The key-lifecycle template has
+`template-filter: lenovo_tac_handle.key_store != 'no'`, so an LA3 TAC gets
+no key-lifecycle jobs. A new base needs no change in the filter.
+
+When the TAC does not answer `GET_VERSION`, `base` and `key_store` are
+`unknown` and the records are printed for the key handles of all the known
+bases (`0x8000`-`0x8007` today), so that the jobs are made and fail with the
+reason instead of being skipped. Ignored handles are listed on stderr. The
+job fails when `LENOVO_TAC_IGNORE_HANDLES` has a value that is not valid.
 
 ## `lenovo-tac/{node}-key-lifecycle-{handle}`
 
-Template job, generated from `lenovo_tac_handle`, for example
-`lenovo-tac/tac0-key-lifecycle-0x8003`. It is **destructive**: it writes keys
+Template job, generated from each `lenovo_tac_handle` record with
+`key_store` not `no`, for example `lenovo-tac/tac0-key-lifecycle-0x8003`. It is **destructive**: it writes keys
 to the TAC. The job:
 
 1. Checks that the TAC base has key commands (LA1) and that the handle is
@@ -138,7 +142,7 @@ that base, and the class keeps the values from the specification:
 | Base ID | Class    | Parent class   | Commands | Key lifecycle jobs |
 |---------|----------|----------------|----------|--------------------|
 | `1`     | `TacLA1` | `KeyStoreTac`  | `0xCA` provision, `0xCB` get key, `0xCC` get ID, `0xCD` clear key, `0xCE` clear all | yes |
-| `3`     | `TacLA3` | `ClearableTac` | `0x30` clear key, `0x31` clear all, `0x32` enable GenKey | no (no command reads a key back) |
+| `3`     | `TacLA3` | `ClearableTac` | `0x30` clear key, `0x31` clear all, `0x32` enable GenKey | no (`key_store: no`; no command reads a key back) |
 
 The LA3 commands and the LA1 clear all command are methods of the classes
 only. No job uses them.

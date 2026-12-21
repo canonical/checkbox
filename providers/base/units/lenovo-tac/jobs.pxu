@@ -18,11 +18,11 @@ plugin: resource
 user: root
 _summary: List the TAC nodes and key handles to test
 _description:
-    Print one record (node, handle, base) for each /dev/tacN and each key
-    handle of its TAC hardware base that is not in
-    LENOVO_TAC_IGNORE_HANDLES. A base without key commands (LA3) gets no
-    records. When the TAC does not answer GET_VERSION, the base is
-    "unknown" and the records are made, so that the jobs fail.
+    Print one record (node, handle, base, key_store) for each /dev/tacN and
+    each key handle of its TAC hardware base that is not in
+    LENOVO_TAC_IGNORE_HANDLES. key_store is "yes" for a base with the key
+    commands (LA1), "no" for a base without them (LA3), and "unknown" with
+    base "unknown" when the TAC does not answer GET_VERSION.
 environ: LENOVO_TAC_IGNORE_HANDLES
 estimated_duration: 1s
 command: lenovo_tac.py resource
@@ -32,6 +32,9 @@ template-resource: lenovo_tac_handle
 template-unit: job
 id: lenovo-tac/{node}-key-lifecycle-{handle}
 template-id: lenovo-tac/node-key-lifecycle-handle
+# No job for a base without the key commands (LA3). A TAC that does not
+# answer (key_store: unknown) gets the jobs, so that they fail.
+template-filter: lenovo_tac_handle.key_store != 'no'
 category_id: lenovo-tac
 plugin: shell
 depends: lenovo-tac/check-interface

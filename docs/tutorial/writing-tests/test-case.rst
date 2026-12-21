@@ -987,6 +987,12 @@ Update the script ``network_available`` as follows:
     - We don't use a regex: if you can, use simple splits, they make debugging easier and the code more maintainable.
     - We not only output the decision, but also the parameters that took us to that conclusion. Makes it way easier to interpret the output log.
 
+.. tip::
+    Checkbox ships Python helpers for common needs of test scripts, such as
+    retrying an operation that can fail transiently (like our ping) or
+    stopping a function that never returns. See
+    :ref:`checkbox-support-helpers`.
+
 Unit testing the Python scripts
 -------------------------------
 

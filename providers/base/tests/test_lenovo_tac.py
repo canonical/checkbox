@@ -44,8 +44,13 @@ class FakeTac:
         if cmd == 0xCC:
             entry = self.handles.get(handle)
             return bytes([0]) + entry[1] if entry else bytes([1]) + bytes(16)
-        if cmd == 0xCD:
+        if cmd in (0xCD, 0x30):
             return bytes([0 if self.handles.pop(handle, None) else 1])
+        if cmd in (0xCE, 0x31):
+            self.handles.clear()
+            return bytes([0])
+        if cmd == 0x32:
+            return bytes([0])
         return bytes([1])
 
     def write(self, fd, data):
@@ -132,6 +137,27 @@ class LenovoTacTests(unittest.TestCase):
             lenovo_tac.lifecycle(self.node, 0x8000)
         self.assertIn("LA3", str(cm.exception))
         self.assertEqual(self.tac.request, b"\x5a")
+
+    def test_la3_commands(self):
+        self.tac.base = 3
+        self.tac.handles = {0x8001: PROD, 0x8002: PROD}
+        tac = lenovo_tac.Tac.probe(self.node)
+        self.assertTrue(tac.clear_key(0x8001))
+        self.assertEqual(self.tac.request, b"\x30\x01\x80")
+        self.assertFalse(tac.clear_key(0x8001))
+        self.assertTrue(tac.clear_all())
+        self.assertEqual(self.tac.request, b"\x31")
+        self.assertEqual(self.tac.handles, {})
+        self.assertTrue(tac.enable_genkey())
+        self.assertEqual(self.tac.request, b"\x32")
+        with self.assertRaises(lenovo_tac.TacError):
+            tac.clear_key(0x8008)
+
+    def test_la1_clear_all(self):
+        self.tac.handles = {0x8001: PROD}
+        self.assertTrue(lenovo_tac.key_store(self.node).clear_all())
+        self.assertEqual(self.tac.request, b"\xce")
+        self.assertEqual(self.tac.handles, {})
 
     def test_transact_rejects_size_mismatch(self):
         with patch("lenovo_tac.os.read", return_value=b"\x08\0\0\0\1"):

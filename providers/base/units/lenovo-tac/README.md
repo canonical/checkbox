@@ -135,13 +135,17 @@ sudo lenovo_tac.py lifecycle --node tac0 --handle 0x8003   # destructive
 `GET_VERSION` (`0x5A`) returns the base ID. The script selects the class of
 that base, and the class keeps the values from the specification:
 
-| Base ID | Class    | Key commands                                   | Key lifecycle jobs |
-|---------|----------|------------------------------------------------|--------------------|
-| `1`     | `TacLA1` | `0xCA` provision, `0xCB` get key, `0xCC` get ID, `0xCD` clear | yes |
-| `3`     | `TacLA3` | none (only clear and enable commands)          | no                 |
+| Base ID | Class    | Parent class   | Commands | Key lifecycle jobs |
+|---------|----------|----------------|----------|--------------------|
+| `1`     | `TacLA1` | `KeyStoreTac`  | `0xCA` provision, `0xCB` get key, `0xCC` get ID, `0xCD` clear key, `0xCE` clear all | yes |
+| `3`     | `TacLA3` | `ClearableTac` | `0x30` clear key, `0x31` clear all, `0x32` enable GenKey | no (no command reads a key back) |
+
+The LA3 commands and the LA1 clear all command are methods of the classes
+only. No job uses them.
 
 To add a new base, add one subclass in `bin/lenovo_tac.py`: of `KeyStoreTac`
-when the base has the key commands, else of `Tac`. Set `BASE_ID`, `NAME` and
+when the base has the key commands, of `ClearableTac` when it has only the
+clear commands, else of `Tac`. Set `BASE_ID`, `NAME` and
 `HANDLES` (required) and the
 values that are different from the parent class (command codes, lengths,
 `PROVISION_STATUS`). The subclass registers itself; the resource job,

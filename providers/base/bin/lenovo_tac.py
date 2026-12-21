@@ -30,12 +30,15 @@ Code layout:
   returns the base ID, and Tac.probe() selects the subclass. Each subclass
   keeps the values of its spec (handles, command codes, lengths, status
   values) as class attributes.
-- KeyStoreTac: a base with the key commands (provision, read the key,
-  read the ID, clear). Only these bases get the key lifecycle test.
+- ClearableTac: a base with the clear commands (clear one key, clear
+  all keys). LA3 has only these and Enable GenKey.
+- KeyStoreTac: a ClearableTac with the key commands (provision, read the
+  key, read the ID). Only these bases get the key lifecycle test.
 - KeyLifecycle: the destructive key test.
 
-To add a new base, add a subclass of Tac (or of KeyStoreTac when the base
-has the key commands) and set BASE_ID, NAME and the values of its spec.
+To add a new base, add a subclass of Tac, ClearableTac or KeyStoreTac
+(the one with the commands of the base) and set BASE_ID, NAME and the
+values of its spec.
 The subclass registers itself; no other code changes.
 
 PROVISION cannot select the handle: the EC selects a free key and
@@ -178,25 +181,44 @@ class Tac:
             )
 
 
-class KeyStoreTac(Tac):
+class ClearableTac(Tac):
+    """A base with the clear commands. Subclasses set the values below."""
+
+    CMD_CLEAR_KEY = None
+    CMD_CLEAR_ALL = None
+    STATUS_OK = 0x00
+
+    def _send(self, cmd, handle=None, extra=b""):
+        request = bytes([cmd])
+        if handle is not None:
+            request += struct.pack("<H", handle)
+        return self.node.transact(request + extra)
+
+    def _ok(self, data):
+        return bool(data) and data[0] == self.STATUS_OK
+
+    def clear_key(self, handle):
+        """Clear one key handle. Return True on success."""
+        self.check_handle(handle)
+        return self._ok(self._send(self.CMD_CLEAR_KEY, handle))
+
+    def clear_all(self):
+        """Clear all the key handles (destructive). Return True on success."""
+        return self._ok(self._send(self.CMD_CLEAR_ALL))
+
+
+class KeyStoreTac(ClearableTac):
     """A base with the key commands. Subclasses set the values below."""
 
     CMD_PROVISION = None
     CMD_GET_KEY = None
     CMD_GET_ID = None
-    CMD_CLEAR_KEY = None
     PROVISION_HANDLE = None
     PASSWORD_LEN = None
     ID_LEN = None
     KEY_LEN = None
-    STATUS_OK = 0x00
     # The PROVISION status codes of the spec: {code: meaning}
     PROVISION_STATUS = {}
-
-    def _send(self, cmd, handle, extra=b""):
-        return self.node.transact(
-            bytes([cmd]) + struct.pack("<H", handle) + extra
-        )
 
     def _payload(self, data, length):
         """Return Data[1..length] on success, else None."""
@@ -238,11 +260,6 @@ class KeyStoreTac(Tac):
             raise TacError("PROVISION returned handle 0x{:04x}".format(handle))
         return handle
 
-    def clear_key(self, handle):
-        self.check_handle(handle)
-        data = self._send(self.CMD_CLEAR_KEY, handle)
-        return bool(data) and data[0] == self.STATUS_OK
-
 
 class TacLA1(KeyStoreTac):
     """LA1 base: TAC Security Software Interface Spec v1.2.2, section 3."""
@@ -255,6 +272,7 @@ class TacLA1(KeyStoreTac):
     CMD_GET_KEY = 0xCB
     CMD_GET_ID = 0xCC
     CMD_CLEAR_KEY = 0xCD
+    CMD_CLEAR_ALL = 0xCE
     PROVISION_HANDLE = 0x8000
     PASSWORD_LEN = 32
     ID_LEN = 16
@@ -269,13 +287,20 @@ class TacLA1(KeyStoreTac):
     }
 
 
-class TacLA3(Tac):
+class TacLA3(ClearableTac):
     """LA3 base: spec v1.2.2, section 2. No command reads a key back."""
 
     BASE_ID = 3
     NAME = "LA3"
     # 0x8000-0x8007, both ends included (Clear Key, section 2)
     HANDLES = range(0x8000, 0x8007 + 1)
+    CMD_CLEAR_KEY = 0x30
+    CMD_CLEAR_ALL = 0x31
+    CMD_ENABLE_GENKEY = 0x32
+
+    def enable_genkey(self):
+        """Send Enable GenKey. Return True on success."""
+        return self._ok(self._send(self.CMD_ENABLE_GENKEY))
 
 
 def key_store(node):

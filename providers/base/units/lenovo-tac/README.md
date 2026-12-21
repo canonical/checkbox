@@ -166,9 +166,7 @@ class TacLA5(TacLA1):
 
 ## Test plans
 
-- `lenovo-tac-automated`: `lenovo-tac/check-interface`. Safe to run on any
-  device.
-- `lenovo-tac-destructive`: `lenovo-tac/check-interface` and the
-  `key-lifecycle` jobs. Run it only on test devices, and put the handles with
-  production keys in `LENOVO_TAC_IGNORE_HANDLES`.
-- `lenovo-tac-full`: both of the above.
+- `lenovo-tac-automated`: `lenovo-tac/check-interface` and the
+  `key-lifecycle` jobs. The `key-lifecycle` jobs write keys to the TAC, so put
+  the handles with production keys in `LENOVO_TAC_IGNORE_HANDLES`.
+- `lenovo-tac-full`: `lenovo-tac-automated`.

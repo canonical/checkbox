@@ -4,16 +4,12 @@ unit: test plan
 include:
 nested_part:
     lenovo-tac-automated
-    lenovo-tac-destructive
 
 id: lenovo-tac-automated
 _name: Lenovo Trusted AI Controller (TAC) tests (Automated)
-unit: test plan
-include:
-    lenovo-tac/check-interface
-
-id: lenovo-tac-destructive
-_name: Lenovo Trusted AI Controller (TAC) key tests (Destructive)
+_description:
+    The key-lifecycle jobs write keys to the TAC. Put the key handles that
+    hold production keys in LENOVO_TAC_IGNORE_HANDLES.
 unit: test plan
 include:
     lenovo-tac/check-interface

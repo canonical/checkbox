@@ -1,6 +1,8 @@
 import io
 import struct
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import lenovo_tac
@@ -121,7 +123,7 @@ class LenovoTacTests(unittest.TestCase):
 
     def test_resource_skips_ignored_handles(self):
         env = {"LENOVO_TAC_IGNORE_HANDLES": "tac0:0x8000, 0x8007"}
-        nodes = ["/dev/tac0", "/dev/tac1"]
+        nodes = [Path("/dev/tac0"), Path("/dev/tac1")]
         with patch.dict("os.environ", env), patch(
             "lenovo_tac.find_nodes", return_value=nodes
         ), patch("sys.stderr", new_callable=io.StringIO):
@@ -132,9 +134,11 @@ class LenovoTacTests(unittest.TestCase):
         self.assertIn("node: tac1\nhandle: 0x8000\nbase: LA1", records)
 
     def test_resource_unknown_base_when_tac_silent(self):
-        with patch("lenovo_tac.find_nodes", return_value=["/dev/tac0"]), patch(
-            "lenovo_tac.os.read", return_value=b""
-        ), patch("sys.stderr", new_callable=io.StringIO):
+        with patch(
+            "lenovo_tac.find_nodes", return_value=[Path("/dev/tac0")]
+        ), patch("lenovo_tac.os.read", return_value=b""), patch(
+            "sys.stderr", new_callable=io.StringIO
+        ):
             lenovo_tac.resource()
         self.assertIn("base: unknown", self.out.getvalue())
 
@@ -154,6 +158,22 @@ class LenovoTacHelperTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 lenovo_tac.resource()
 
+    def test_find_nodes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("tac1", "tac0", "tacx", "tty0"):
+                (Path(tmp) / name).touch()
+            with patch("lenovo_tac.DEV_DIR", Path(tmp)):
+                self.assertEqual(
+                    lenovo_tac.find_nodes(),
+                    [Path(tmp) / "tac0", Path(tmp) / "tac1"],
+                )
+                self.assertEqual(
+                    lenovo_tac.node_path("tac0"), Path(tmp) / "tac0"
+                )
+            self.assertEqual(
+                lenovo_tac.node_path("/dev/tac2"), Path("/dev/tac2")
+            )
+
     @patch("lenovo_tac.find_nodes", return_value=[])
     def test_check_interface_without_node(self, _):
         with self.assertRaises(SystemExit) as cm:
@@ -165,8 +185,8 @@ class LenovoTacHelperTests(unittest.TestCase):
     def test_main_dispatch(self, show, life):
         lenovo_tac.main(["get-id", "--node", "tac1", "--handle", "0x8001"])
         lenovo_tac.main(["lifecycle", "--handle", "0x8007"])
-        show.assert_called_once_with(0x8001, "/dev/tac1")
-        life.assert_called_once_with("/dev/tac0", 0x8007)
+        show.assert_called_once_with(0x8001, Path("/dev/tac1"))
+        life.assert_called_once_with(Path("/dev/tac0"), 0x8007)
 
 
 if __name__ == "__main__":

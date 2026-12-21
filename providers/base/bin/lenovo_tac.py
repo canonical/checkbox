@@ -43,13 +43,14 @@ variable LENOVO_TAC_IGNORE_HANDLES, a list of "tacN:0x800X" (one node) or
 
 import argparse
 import contextlib
-import glob
 import os
 import re
 import struct
 import sys
+from pathlib import Path
 
-CHARDEV_GLOB = "/dev/tac[0-9]*"
+DEV_DIR = Path("/dev")
+CHARDEV_GLOB = "tac[0-9]*"
 IGNORE_ENV = "LENOVO_TAC_IGNORE_HANDLES"
 
 TAC_BASES = {1: "LA1", 3: "LA3"}
@@ -71,7 +72,7 @@ READ_SIZE = 4 + 4096
 
 
 def find_nodes():
-    return sorted(glob.glob(CHARDEV_GLOB))
+    return sorted(DEV_DIR.glob(CHARDEV_GLOB))
 
 
 def check_interface():
@@ -87,7 +88,8 @@ def check_interface():
 
 
 def node_path(node):
-    return node if node.startswith("/") else "/dev/" + node
+    """Map "tac0" to /dev/tac0; an absolute path is kept as it is."""
+    return DEV_DIR / node
 
 
 def transact(request, node):
@@ -217,7 +219,7 @@ def lifecycle(node, handle):
         raise SystemExit(
             "FAIL: handle 0x{0:04x} of {1} already holds a key; add "
             "'{1}:0x{0:04x}' to {2} if it is a production key".format(
-                handle, os.path.basename(node), IGNORE_ENV
+                handle, Path(node).name, IGNORE_ENV
             )
         )
     created = []
@@ -256,7 +258,7 @@ def lifecycle(node, handle):
         )
     print(
         "PASS: TAC key lifecycle on {} handle 0x{:04x} completed".format(
-            os.path.basename(node), handle
+            Path(node).name, handle
         )
     )
 
@@ -298,7 +300,7 @@ def resource():
     except ValueError as exc:
         raise SystemExit("FAIL: {}".format(exc))
     for path in find_nodes():
-        node = os.path.basename(path)
+        node = path.name
         base = base_of(path)
         for handle in HANDLES:
             if (None, handle) in ignored or (node, handle) in ignored:

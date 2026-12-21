@@ -448,12 +448,9 @@ def resource():
     ignored = parse_ignore(os.environ.get(IGNORE_ENV, ""), Tac.known_handles())
     for node in TacNode.find():
         tac = probe_quietly(node)
-        if tac is None:
-            key_store = "unknown"
-        else:
-            key_store = "yes" if isinstance(tac, KeyStoreTac) else "no"
-        # A TAC that does not answer gets the handles of all known bases,
-        # so that its jobs are made and fail instead of being skipped
+        key_store = isinstance(tac, KeyStoreTac)
+        # A TAC that does not answer is listed with the handles of all
+        # known bases; key_store is False, so no key-lifecycle job is made
         handles = tac.HANDLES if tac else sorted(Tac.known_handles())
         for handle in handles:
             if (None, handle) in ignored or (node.name, handle) in ignored:

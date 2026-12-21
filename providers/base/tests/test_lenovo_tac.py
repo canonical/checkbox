@@ -221,19 +221,19 @@ class LenovoTacTests(unittest.TestCase):
         self.assertEqual(len(records), 7 + 6)
         self.assertNotIn("node: tac0\nhandle: 0x8000", out)
         self.assertIn(
-            "node: tac1\nhandle: 0x8000\nbase: LA1\nkey_store: yes", records
+            "node: tac1\nhandle: 0x8000\nbase: LA1\nkey_store: True", records
         )
         self.assertIn("tac0 handle 0x8000: ignored", err)
 
     def test_resource_unknown_base_when_tac_silent(self):
         with patch("lenovo_tac.os.read", return_value=b""):
             out, _ = self.resource()
-        self.assertEqual(out.count("base: unknown\nkey_store: unknown"), 8)
+        self.assertEqual(out.count("base: unknown\nkey_store: False"), 8)
 
     def test_resource_marks_base_without_key_store(self):
         self.tac.base = 3
         out, _ = self.resource()
-        self.assertEqual(out.count("base: LA3\nkey_store: no"), 8)
+        self.assertEqual(out.count("base: LA3\nkey_store: False"), 8)
 
 
 class LenovoTacHelperTests(unittest.TestCase):

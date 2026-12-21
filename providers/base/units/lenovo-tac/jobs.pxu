@@ -13,7 +13,7 @@ estimated_duration: 1s
 command: lenovo_tac.py check-interface
 
 unit: job
-id: lenovo_tac_handle
+id: lenovo_tac_resource
 plugin: resource
 user: root
 _summary: List the TAC nodes and key handles to test
@@ -28,13 +28,11 @@ estimated_duration: 1s
 command: lenovo_tac.py resource
 
 unit: template
-template-resource: lenovo_tac_handle
+template-resource: lenovo_tac_resource
 template-unit: job
 id: lenovo-tac/{node}-key-lifecycle-{handle}
 template-id: lenovo-tac/node-key-lifecycle-handle
-# Jobs only for a base with the key commands (key_store: True). Resource
-# values are strings, so the filter compares with 'True', not True.
-template-filter: lenovo_tac_handle.key_store == 'True'
+template-filter: lenovo_tac_resource.key_store == 'True'
 category_id: lenovo-tac
 plugin: shell
 depends: lenovo-tac/check-interface

@@ -53,7 +53,7 @@ Checks that at least one `/dev/tacN` character device exists. It does not
 send a command to the TAC and does not depend on the resource job, so a TAC
 that does not answer cannot hide this result.
 
-## `lenovo_tac_handle`
+## `lenovo_tac_resource`
 
 Resource job. Sends `GET_VERSION` to each `/dev/tacN` and prints one record
 for each node and each key handle of its TAC hardware base that is not
@@ -68,7 +68,7 @@ key_store: True
 
 `key_store` is `True` for a base with the key commands (LA1) and `False` for
 a base without them (LA3). The key-lifecycle template has
-`template-filter: lenovo_tac_handle.key_store == 'True'` (resource values are
+`template-filter: lenovo_tac_resource.key_store == 'True'` (resource values are
 strings, so it compares with `'True'`), so only a base with a key store gets
 key-lifecycle jobs. A new base needs no change in the filter.
 
@@ -80,7 +80,7 @@ job fails when `LENOVO_TAC_IGNORE_HANDLES` has a value that is not valid.
 
 ## `lenovo-tac/{node}-key-lifecycle-{handle}`
 
-Template job, generated from each `lenovo_tac_handle` record with
+Template job, generated from each `lenovo_tac_resource` record with
 `key_store: True`, for example `lenovo-tac/tac0-key-lifecycle-0x8003`. It is **destructive**: it writes keys
 to the TAC. The job:
 

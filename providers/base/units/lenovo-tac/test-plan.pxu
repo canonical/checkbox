@@ -15,4 +15,4 @@ include:
     lenovo-tac/check-interface
     lenovo-tac/node-key-lifecycle-handle
 bootstrap_include:
-    lenovo_tac_handle
+    lenovo_tac_resource

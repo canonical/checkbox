@@ -67,7 +67,8 @@ base: LA1
 
 A base without key commands (LA3) gets no records, so no key-lifecycle jobs.
 When the TAC does not answer `GET_VERSION`, `base` is `unknown` and the
-records are printed for handles `0x8000`-`0x8007`, so that the jobs are made
+records are printed for the key handles of all the known bases
+(`0x8000`-`0x8007` today), so that the jobs are made
 and fail with the reason instead of being skipped. Ignored handles and bases
 without key commands are listed on stderr. The job fails when
 `LENOVO_TAC_IGNORE_HANDLES` has a value that is not valid.
@@ -139,8 +140,9 @@ that base, and the class keeps the values from the specification:
 
 To add a new base, add one subclass in `bin/lenovo_tac.py`: of `KeyStoreTac`
 when the base has the key commands, else of `Tac`. Set `BASE_ID`, `NAME` and
-the values that are different from the defaults (`HANDLES`, command codes,
-lengths, status values). The subclass registers itself; the resource job,
+`HANDLES` (required) and the
+values that are different from the parent class (command codes, lengths,
+status values). The subclass registers itself; the resource job,
 the jobs and the test plans do not change. For example, a base that uses
 the LA1 commands with 16 key handles:
 

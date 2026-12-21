@@ -128,10 +128,8 @@ class Tac:
 
     BASE_ID = None
     NAME = None
-    # Used also for a TAC that does not answer GET_VERSION, so that its
-    # jobs are made and fail instead of being skipped.
-    # Key handles 0x8000-0x8007 (the spec range, both ends included)
-    HANDLES = range(0x8000, 0x8007 + 1)
+    # The key handles of the base. Each base with a BASE_ID must set it.
+    HANDLES = None
 
     _bases = {}
 
@@ -139,6 +137,8 @@ class Tac:
         super().__init_subclass__(**kwargs)
         if cls.BASE_ID is None:
             return
+        if cls.HANDLES is None:
+            raise TypeError("TAC base {} has no HANDLES".format(cls.BASE_ID))
         if cls.BASE_ID in Tac._bases:
             raise TypeError("TAC base {} is defined twice".format(cls.BASE_ID))
         Tac._bases[cls.BASE_ID] = cls
@@ -163,7 +163,8 @@ class Tac:
 
     @classmethod
     def known_handles(cls):
-        handles = set(cls.HANDLES)
+        """Return the key handles of all the registered bases."""
+        handles = set()
         for impl in cls._bases.values():
             handles.update(impl.HANDLES)
         return handles
@@ -246,6 +247,8 @@ class TacLA1(KeyStoreTac):
 
     BASE_ID = 1
     NAME = "LA1"
+    # 0x8000-0x8007, both ends included
+    HANDLES = range(0x8000, 0x8007 + 1)
     CMD_PROVISION = 0xCA
     CMD_GET_KEY = 0xCB
     CMD_GET_ID = 0xCC
@@ -265,6 +268,8 @@ class TacLA3(Tac):
 
     BASE_ID = 3
     NAME = "LA3"
+    # 0x8000-0x8007, both ends included (Clear Key, section 2)
+    HANDLES = range(0x8000, 0x8007 + 1)
 
 
 def key_store(node):
@@ -420,7 +425,9 @@ def resource():
                 file=sys.stderr,
             )
             continue
-        handles = tac.HANDLES if tac else Tac.HANDLES
+        # A TAC that does not answer gets the handles of all known bases,
+        # so that its jobs are made and fail instead of being skipped
+        handles = tac.HANDLES if tac else sorted(Tac.known_handles())
         for handle in handles:
             if (None, handle) in ignored or (node.name, handle) in ignored:
                 print(

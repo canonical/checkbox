@@ -27,7 +27,9 @@ class FakeTac:
             return bytes([0x81, 0, 0]) if cmd == 0xCA else bytes([1, 0])
         if cmd == 0xCA:
             pw, ident = req[3:35], req[35:51]
-            free = [s for s in lenovo_tac.Tac.HANDLES if s not in self.handles]
+            free = [
+                s for s in lenovo_tac.TacLA1.HANDLES if s not in self.handles
+            ]
             if handle != 0x8000 or not free:
                 return bytes([0x81, 0, 0])
             self.handles[free[0]] = (pw, ident, bytes(range(1, 33)))
@@ -111,8 +113,16 @@ class LenovoTacTests(unittest.TestCase):
         self.assertIn(0x9001, lenovo_tac.Tac.known_handles())
 
     def test_base_id_defined_twice(self):
-        with self.assertRaises(TypeError):
-            type("TacDup", (lenovo_tac.Tac,), {"BASE_ID": 1})
+        attrs = {"BASE_ID": 1, "HANDLES": range(0x8000, 0x8000 + 1)}
+        with self.assertRaises(TypeError) as cm:
+            type("TacDup", (lenovo_tac.Tac,), attrs)
+        self.assertIn("twice", str(cm.exception))
+
+    def test_base_without_handles(self):
+        with self.assertRaises(TypeError) as cm:
+            type("TacLA9", (lenovo_tac.Tac,), {"BASE_ID": 9})
+        self.assertIn("no HANDLES", str(cm.exception))
+        self.assertNotIn(9, lenovo_tac.Tac._bases)
 
     def test_la3_has_no_key_commands(self):
         self.tac.base = 3
@@ -187,7 +197,7 @@ class LenovoTacTests(unittest.TestCase):
 
 class LenovoTacHelperTests(unittest.TestCase):
     def test_parse_ignore(self):
-        handles = lenovo_tac.Tac.HANDLES
+        handles = lenovo_tac.TacLA1.HANDLES
         self.assertEqual(
             lenovo_tac.parse_ignore(" tac1:0x8003,0x8000 ", handles),
             {("tac1", 0x8003), (None, 0x8000)},

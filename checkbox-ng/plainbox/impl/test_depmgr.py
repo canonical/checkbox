@@ -446,6 +446,30 @@ class TestDependencySolver(TestCase):
         observed = DependencySolver.resolve_dependencies(job_list)
         self.assertEqual(expected, observed)
 
+    def test_group_policy_overrides_declared_groups(self):
+        # The policy puts A and C in a group for this solution only, so C
+        # runs before B even if B was visited first
+        A = make_job(id="A")
+        B = make_job(id="B", depends="A")
+        C = make_job(id="C")
+        policy_calls = []
+
+        def policy(pulled):
+            policy_calls.append(list(pulled))
+            return {"A": ["g"], "C": ["g"]}
+
+        observed = DependencySolver.resolve_dependencies(
+            [A, B, C], group_policy=policy
+        )
+        self.assertEqual(observed, [A, C, B])
+        self.assertEqual(len(policy_calls), 1)
+        self.assertEqual(set(policy_calls[0]), {A, B, C})
+        # The jobs themselves are not modified
+        self.assertEqual(A.get_group_path(), [])
+        self.assertEqual(
+            DependencySolver.resolve_dependencies([A, B, C]), [A, B, C]
+        )
+
     def test_groups_with_before(self):
         # This tests grouped jobs with dependencies
         # [G1_1 -> G1_2   G1_3] [G2_1 -> G2_2   G2_3]

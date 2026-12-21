@@ -339,6 +339,10 @@ nested groups, only the top-level group is prefixed, so a job in
 ``[group_A, subgroup_1]`` has its sibling in
 ``[after-suspend-group_A, subgroup_1]``.
 
+When a suspend job is in the test plan, both groups also run in the
+``suspend`` group, as ``[suspend, group_A, subgroup_1]`` and
+``[suspend, after-suspend-group_A, subgroup_1]``. See :ref:`suspend-group`.
+
 .. note::
   
   Since ``also-after-suspend`` jobs make use of the ``siblings`` feature, they can not be used

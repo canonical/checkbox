@@ -35,6 +35,8 @@ from plainbox.abc import IJobResult
 from plainbox.i18n import gettext as _
 from plainbox.impl import deprecated
 from plainbox.impl.depmgr import (
+    GROUP_PREFIX,
+    DependencyCycleError,
     DependencyDuplicateError,
     DependencyError,
     DependencySolver,
@@ -862,6 +864,15 @@ class SessionState:
         # manifest cache, refreshed on file writes
         self._manifest = {}
         self._manifest_last_mod_time = 0
+        # Ids of the jobs impacted by suspend, recorded when they are added to
+        # the session and used when the jobs are ordered, see
+        # _get_suspend_group_paths. The jobs passed here don't go through
+        # add_unit, so they are recorded here.
+        self._suspend_impacted_ids = {
+            job.id for job in self._job_list if self._is_suspend_impacted(job)
+        }
+        # Ids of the jobs moved into the suspend group by the last ordering
+        self._suspend_group_ids = set()
 
         super().__init__()
 
@@ -1024,6 +1035,11 @@ class SessionState:
         # Get a copy of all the jobs as we'll be removing elements from this
         # list to come to a stable set in the loop below.
         job_list = self._job_list[:]
+        # The suspend group is not used if it makes the jobs impossible to
+        # order. Only the grouping is dropped then, not the jobs.
+        use_suspend_group = True
+        # Problem that made the last attempt drop the suspend group
+        suspend_group_problem = None
         while self._desired_job_list:
             # XXX: it might be more efficient to incorporate this 'recovery
             # mode' right into the solver, this way we'd probably save some
@@ -1033,9 +1049,25 @@ class SessionState:
             # DependencyError immediately.
             try:
                 self._run_list = DependencySolver.resolve_dependencies(
-                    job_list, self._desired_job_list
+                    job_list,
+                    self._desired_job_list,
+                    group_policy=(
+                        self._get_suspend_group_paths
+                        if use_suspend_group
+                        else None
+                    ),
                 )
             except DependencyError as exc:
+                if use_suspend_group and self._is_suspend_group_problem(exc):
+                    # Try again without the suspend group
+                    self._suspend_group_ids = set()
+                    suspend_group_problem = exc
+                    use_suspend_group = False
+                    continue
+                # The problem is not (only) caused by the suspend group: remove
+                # the affected job below and try again with the suspend group
+                suspend_group_problem = None
+                use_suspend_group = True
                 # When a dependency error is detected remove the affected job
                 # form _desired_job_list and try again.
                 if exc.affected_job in self._desired_job_list:
@@ -1053,6 +1085,13 @@ class SessionState:
                 problems.append(exc)
                 continue
             else:
+                if suspend_group_problem is not None:
+                    # Dropping the suspend group solved the problem
+                    logger.warning(
+                        "The suspend group can't be used, the jobs are "
+                        "ordered without it: %s",
+                        suspend_group_problem,
+                    )
                 # Don't iterate the loop if there was no exception
                 break
         # Update all job readiness state
@@ -1285,50 +1324,57 @@ class SessionState:
             siblings.append(overrides)
         return siblings
 
-    def _get_job_data_directly_required_suspend(self, job_data):
+    @staticmethod
+    def _get_referenced_suspend_ids(job, fields=("depends", "after")):
         """
-        Get which suspend ids the current job data follows
+        Get which suspend job ids the job references in the given fields
 
-        :param job_data:
-            job data to inspect
+        :param job:
+            job to inspect
+        :param fields:
+            fields of the job searched for suspend ids, among "depends",
+            "after" and "before"
         :returns:
-            set of suspend job ids that the job data either depends on or comes
-            after
+            set of fully qualified suspend job ids
+
+        The fields are read with the same methods the dependency solver uses,
+        so the template parameters are applied, the ids are qualified with the
+        namespace of the provider and the PXU syntax (including quoted ids) is
+        supported.
         """
-        to_r = set()
+        getters = {
+            "depends": job.get_direct_dependencies,
+            "after": job.get_after_dependencies,
+            "before": job.get_before_dependencies,
+        }
+        referenced = set()
+        for field in fields:
+            referenced |= getters[field]()
+        return referenced & {Suspend.AUTO_JOB_ID, Suspend.MANUAL_JOB_ID}
 
-        def pxu_compatible_in(con):
-            if isinstance(con, list):
-                # yaml path, in works fine here as it "full matches"
-                return con
-            # string in doesn't work well for string because the manual id is
-            # contained in the auto id.
-            # This is not perfect but it is good enough for what we need.
-            return con.split()
+    def _get_sibling_units(self, job):
+        """
+        Create the siblings of a job, without adding them to the session
 
-        for suspend_id in [Suspend.AUTO_JOB_ID, Suspend.MANUAL_JOB_ID]:
-            if suspend_id in pxu_compatible_in(job_data.get("depends", [])):
-                to_r.add(suspend_id)
-            elif suspend_id in pxu_compatible_in(job_data.get("after", [])):
-                to_r.add(suspend_id)
-        return to_r
-
-    def _add_job_siblings_unit(self, job, recompute, via):
-        job_requiring_suspend = set(
-            self._get_job_data_directly_required_suspend(job._data)
-        )
-        siblings_requiring_suspend = set()
-
-        siblings = job.siblings or []
-        siblings += self._get_flags_siblings(job)
+        :param job:
+            job to create the siblings of
+        :returns:
+            list of JobDefinition, one for each explicit sibling and for each
+            also-after-suspend flag of the job
+        """
+        # Copy the list: siblings is cached and may be the unit data itself
+        siblings = list(job.siblings or []) + self._get_flags_siblings(job)
+        units = []
         for overrides in siblings:
+            # A sibling is a copy of the job without its siblings (or it would
+            # generate siblings forever) with the overrides applied
             data = {
                 key: value
                 for key, value in job._data.items()
                 if not key.endswith("siblings")
             }
             data.update(overrides)
-            self._add_job_unit(
+            units.append(
                 JobDefinition(
                     data,
                     origin=job.origin,
@@ -1336,13 +1382,73 @@ class SessionState:
                     controller=job.controller,
                     parameters=job.parameters,
                     field_offset_map=job.field_offset_map,
-                ),
-                recompute,
-                via,
+                )
             )
-            siblings_requiring_suspend |= (
-                self._get_job_data_directly_required_suspend(data)
+        return units
+
+    def _is_suspend_impacted(self, job, sibling_units=None):
+        """
+        Check if a job is impacted by suspend
+
+        :param job:
+            job to check
+        :param sibling_units:
+            siblings of the job, if they were already created
+        :returns:
+            True if the job is a suspend job, if it references a suspend job in
+            its depends, after or before field, or if one of its siblings
+            follows a suspend job (like the also-after-suspend siblings do)
+        """
+        if job.id in (Suspend.AUTO_JOB_ID, Suspend.MANUAL_JOB_ID):
+            return True
+        if self._get_referenced_suspend_ids(
+            job, fields=("depends", "after", "before")
+        ):
+            return True
+        if sibling_units is None:
+            sibling_units = self._get_sibling_units(job)
+        return any(
+            self._get_referenced_suspend_ids(sibling)
+            for sibling in sibling_units
+        )
+
+    def _add_job_siblings_unit(self, job, recompute, via):
+        """
+        Add the siblings of a job and record if it is impacted by suspend
+
+        :param job:
+            job that was just added to the session
+        :param recompute:
+            passed to :meth:`_add_job_unit` for each sibling
+        :param via:
+            passed to :meth:`_add_job_unit` for each sibling
+
+        This is called for every job added with :meth:`add_unit`, siblings
+        included. It:
+
+        1. adds the siblings (explicit ones and the also-after-suspend ones),
+        2. records if the job is impacted by suspend. The suspend group itself
+           is decided when the jobs are ordered, see
+           :meth:`_get_suspend_group_paths`,
+        3. makes the job run before suspend if one of its siblings must run
+           after it but the job itself doesn't.
+        """
+        # Suspend jobs that the job itself must run after
+        job_requiring_suspend = self._get_referenced_suspend_ids(job)
+        # Suspend jobs that the siblings must run after
+        siblings_requiring_suspend = set()
+
+        sibling_units = self._get_sibling_units(job)
+        for sibling in sibling_units:
+            # This calls back into _add_job_siblings_unit for the sibling, so
+            # it is recorded like any other job
+            self._add_job_unit(sibling, recompute, via)
+            siblings_requiring_suspend |= self._get_referenced_suspend_ids(
+                sibling
             )
+        if self._is_suspend_impacted(job, sibling_units):
+            self._suspend_impacted_ids.add(job.id)
+        # Suspend jobs that only the siblings follow
         sibling_required_not_job = (
             siblings_requiring_suspend - job_requiring_suspend
         )
@@ -1361,6 +1467,181 @@ class SessionState:
         # (on resume) that the same unit is re-adopted, but given we've mutated
         # the data, it is different and it crashes Checkbox
         job.before = before
+
+    def _get_suspend_group_paths(self, job_list):
+        """
+        Decide which jobs run in the suspend group for this ordering
+
+        :param job_list:
+            all the jobs to order, with their dependencies (the "pulled" jobs
+            of the dependency solver)
+        :returns:
+            dictionary mapping the id of the jobs moved into the suspend group
+            to their group path for this ordering. The other jobs keep the
+            group they declare.
+
+        This is the group policy given to the dependency solver. It runs every
+        time the jobs are ordered, so it only considers the jobs of the
+        current selection. The jobs of the suspend group run as one block, so
+        nothing can run between suspend and the jobs that rely on its state.
+
+        If no suspend job is in the list there is no suspend group. Otherwise
+        the group starts from the jobs recorded as impacted by suspend (see
+        :meth:`_add_job_siblings_unit`) and the jobs that declare the suspend
+        group, and then, until nothing changes:
+
+        - jobs that reboot the machine (noreturn flag) are only kept if they
+          run before every suspend job, even if they declare the suspend
+          group. A reboot after suspend would reset the suspend state, so the
+          job, all the jobs that run after it and all the jobs of their
+          declared groups are left out,
+        - all the jobs of a group declared by a member join the group too, so
+          that the declared group is not split,
+        - jobs that run after a member and before another one join the group
+          too, else the group could not be ordered.
+
+        Jobs moved into the suspend group keep their declared groups as
+        subgroups, e.g. ``group_A`` becomes ``[suspend, group_A]``.
+        """
+        self._suspend_group_ids = set()
+        job_map = {job.id: job for job in job_list}
+        suspend_ids = {Suspend.AUTO_JOB_ID, Suspend.MANUAL_JOB_ID} & set(
+            job_map
+        )
+        if not suspend_ids:
+            return {}
+
+        # Ordering graph of the jobs: a job runs after its predecessors. The
+        # before_references are only meaningful within this job list.
+        predecessors = {
+            job.id: {
+                dep_id
+                for _, dep_id in job.controller.get_dependency_set(job)
+                if dep_id in job_map and dep_id != job.id
+            }
+            for job in job_list
+        }
+        successors = collections.defaultdict(set)
+        for job_id, dep_ids in predecessors.items():
+            for dep_id in dep_ids:
+                successors[dep_id].add(job_id)
+
+        def reach(start_ids, graph):
+            """All the jobs reachable from start_ids, start_ids excluded."""
+            seen = set()
+            todo = list(start_ids)
+            while todo:
+                for next_id in graph[todo.pop()]:
+                    if next_id not in seen:
+                        seen.add(next_id)
+                        todo.append(next_id)
+            return seen - set(start_ids)
+
+        def declared_top_group(job_id):
+            path = job_map[job_id].get_group_path()
+            return path[0] if path else None
+
+        # A job runs before suspend only if it runs before every suspend job
+        # of the list: with two suspend jobs, a job between them runs after
+        # the first one.
+        before_suspend = set.intersection(
+            *(reach({suspend_id}, predecessors) for suspend_id in suspend_ids)
+        )
+        # Jobs that declare the suspend group
+        declared = {
+            job_id
+            for job_id in job_map
+            if declared_top_group(job_id) == Suspend.GROUP
+        }
+        group = (
+            (self._suspend_impacted_ids & set(job_map))
+            | suspend_ids
+            | declared
+        )
+        # Jobs that would be in the group if not for the reboot rule
+        group_candidates = set(group)
+        excluded = set()
+        rebooting = set()
+        while True:
+            # A reboot is only allowed before suspend, even for the jobs that
+            # declare the suspend group. Jobs running after such a reboot
+            # can't rely on the suspend state either.
+            rebooting |= {
+                job_id
+                for job_id in group
+                if "noreturn" in job_map[job_id].get_flag_set()
+                and job_id not in before_suspend
+            }
+            tainted = rebooting | reach(rebooting, successors)
+            # Declared groups are kept whole: if one of their jobs is left out
+            # of the suspend group, all of them are
+            tainted_top_groups = {
+                declared_top_group(job_id) for job_id in tainted
+            } - {None, Suspend.GROUP}
+            excluded |= tainted | {
+                job_id
+                for job_id in job_map
+                if declared_top_group(job_id) in tainted_top_groups
+            }
+            group -= excluded
+            # Keep the declared groups of the members whole
+            top_groups = {declared_top_group(job_id) for job_id in group}
+            top_groups -= {None, Suspend.GROUP}
+            roped = {
+                job_id
+                for job_id in job_map
+                if declared_top_group(job_id) in top_groups
+            }
+            # Jobs between two members would create a dependency cycle
+            between = reach(group, successors) & reach(group, predecessors)
+            new_group = group | ((roped | between) - excluded)
+            group_candidates |= roped | between
+            if new_group == group:
+                break
+            group = new_group
+
+        for job_id in sorted(rebooting):
+            logger.info(
+                "%s is not in the suspend group: it reboots the machine "
+                "after suspend",
+                job_id,
+            )
+        for job_id in sorted((excluded - rebooting) & group_candidates):
+            logger.info(
+                "%s is not in the suspend group: it runs after, or is grouped "
+                "with, a job that reboots the machine after suspend",
+                job_id,
+            )
+        self._suspend_group_ids = group - declared
+        paths = {
+            job_id: [Suspend.GROUP] + list(job_map[job_id].get_group_path())
+            for job_id in self._suspend_group_ids
+        }
+        # Jobs that declare the suspend group but must be left out of it keep
+        # the rest of their declared path
+        for job_id in declared & excluded:
+            paths[job_id] = list(job_map[job_id].get_group_path())[1:]
+        return paths
+
+    def _is_suspend_group_problem(self, problem):
+        """
+        Check if a dependency problem is caused by the suspend group
+
+        :param problem:
+            DependencyError raised by the dependency solver
+        :returns:
+            True if the problem is a dependency cycle involving the suspend
+            group or a job moved into it
+        """
+        if not isinstance(problem, DependencyCycleError):
+            return False
+        suspend_group_job_id = GROUP_PREFIX + Suspend.GROUP
+        return any(
+            job.id == suspend_group_job_id
+            or job.id.startswith(suspend_group_job_id + "/")
+            or job.id in self._suspend_group_ids
+            for job in problem.job_list
+        )
 
     def remove_unit(self, unit, *, recompute=True):
         """
@@ -1386,6 +1667,7 @@ class SessionState:
         if unit.Meta.name == "job":
             self._job_list.remove(unit)
             del self._job_state_map[unit.id]
+            self._suspend_impacted_ids.discard(unit.id)
             try:
                 del self._resource_map[unit.id]
             except KeyError:

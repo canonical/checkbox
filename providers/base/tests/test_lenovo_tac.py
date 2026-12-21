@@ -30,7 +30,9 @@ class FakeTac:
             free = [
                 s for s in lenovo_tac.TacLA1.HANDLES if s not in self.handles
             ]
-            if handle != 0x8000 or not free:
+            if not free:
+                return bytes([0x80, 0, 0])
+            if handle != 0x8000:
                 return bytes([0x81, 0, 0])
             self.handles[free[0]] = (pw, ident, bytes(range(1, 33)))
             return bytes([0]) + struct.pack("<H", free[0])
@@ -173,6 +175,18 @@ class LenovoTacTests(unittest.TestCase):
             lenovo_tac.main(["lifecycle", "--handle", "0x8000"])
         self.assertIn("FAIL: PROVISION failed, status 0x81", str(cm.exception))
         self.assertIn("not ready", str(cm.exception))
+
+    def test_provision_status_from_spec(self):
+        tac = lenovo_tac.key_store(self.node)
+        for handle in lenovo_tac.TacLA1.HANDLES:
+            self.tac.handles[handle] = PROD
+        with self.assertRaises(lenovo_tac.TacError) as cm:
+            tac.provision(PROD[0], PROD[1])
+        self.assertIn("status 0x80 (no free key available)", str(cm.exception))
+        with patch.object(tac.node, "transact", return_value=b"\x42\0\0"):
+            with self.assertRaises(lenovo_tac.TacError) as cm:
+                tac.provision(PROD[0], PROD[1])
+        self.assertIn("status 0x42 (not in the spec)", str(cm.exception))
 
     def test_resource_skips_ignored_handles(self):
         env = {"LENOVO_TAC_IGNORE_HANDLES": "tac0:0x8000, 0x8007"}

@@ -190,8 +190,8 @@ class KeyStoreTac(Tac):
     ID_LEN = None
     KEY_LEN = None
     STATUS_OK = 0x00
-    STATUS_NO_FREE_KEY = None
-    STATUS_HINTS = {}
+    # The PROVISION status codes of the spec: {code: meaning}
+    PROVISION_STATUS = {}
 
     def _send(self, cmd, handle, extra=b""):
         return self.node.transact(
@@ -222,14 +222,16 @@ class KeyStoreTac(Tac):
         if not data:
             raise TacError("empty PROVISION response")
         status = data[0]
-        if status == self.STATUS_NO_FREE_KEY:
-            raise TacError("PROVISION: no free key (0x{:02x})".format(status))
-        if status != self.STATUS_OK or len(data) < 3:
-            hint = self.STATUS_HINTS.get(status)
+        if status != self.STATUS_OK:
             raise TacError(
-                "PROVISION failed, status 0x{:02x}{}".format(
-                    status, " ({})".format(hint) if hint else ""
+                "PROVISION failed, status 0x{:02x} ({})".format(
+                    status,
+                    self.PROVISION_STATUS.get(status, "not in the spec"),
                 )
+            )
+        if len(data) < 3:
+            raise TacError(
+                "short PROVISION response ({} bytes)".format(len(data))
             )
         (handle,) = struct.unpack_from("<H", data, 1)
         if handle not in self.HANDLES:
@@ -257,9 +259,13 @@ class TacLA1(KeyStoreTac):
     PASSWORD_LEN = 32
     ID_LEN = 16
     KEY_LEN = 32
-    STATUS_NO_FREE_KEY = 0x80
-    STATUS_HINTS = {
-        0x81: "0x81 also means that the BIOS sees the TAC as not ready"
+    PROVISION_STATUS = {
+        0x00: "success",
+        0x80: "no free key available",
+        # The spec says only "other fail". The BIOS also returns 0x81 when
+        # it sees the TAC as not ready.
+        0x81: "other fail; also returned when the BIOS sees the TAC as "
+        "not ready",
     }
 
 

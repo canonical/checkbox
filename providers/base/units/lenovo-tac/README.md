@@ -97,8 +97,10 @@ to the TAC. The job:
 The TAC locks `GET_KEY` until the next boot after 10 wrong passwords. The job
 sends `GET_KEY` only with the password that it provisioned.
 
-When `PROVISION` returns status `0x81`, the job fails with a message that
-`0x81` also means that the BIOS sees the TAC as not ready.
+When `PROVISION` fails, the job gives the status and its meaning from the
+spec: `0x80` no free key available, `0x81` other fail. For `0x81`, the
+message also says that the BIOS returns it when it sees the TAC as not
+ready.
 
 ### Optional environment variables
 
@@ -142,7 +144,7 @@ To add a new base, add one subclass in `bin/lenovo_tac.py`: of `KeyStoreTac`
 when the base has the key commands, else of `Tac`. Set `BASE_ID`, `NAME` and
 `HANDLES` (required) and the
 values that are different from the parent class (command codes, lengths,
-status values). The subclass registers itself; the resource job,
+`PROVISION_STATUS`). The subclass registers itself; the resource job,
 the jobs and the test plans do not change. For example, a base that uses
 the LA1 commands with 16 key handles:
 

@@ -194,6 +194,29 @@ When unset:
 - sink and source resources list all discovered devices of that type
 - loopback resources emit no rows
 
+### `ALSA_UCM_IGNORE`
+
+Optional comma-separated devices to skip. The sink, source and loopback
+resources still list them, with `IgnoreTest: True`, and their test jobs are
+generated but skipped with an unmet resource requirement that names
+`IgnoreTest`, so the report shows which devices were skipped and why. Use it
+for devices
+that cannot be tested on the board, for example a digital PCM interface that
+needs an external codec on the expansion header. Each entry can be:
+
+- a device, for example `Line1`
+- a verb and a device, for example `HiFi/Line1`
+- a card, a verb and a device, for example `mt8395evk/HiFi/Line1`
+
+Each part may use shell wildcards, for example `SOF/*` for every device of
+the SOF verb.
+
+```text
+ALSA_UCM_IGNORE=Line1,Line2
+```
+
+A loopback pair is skipped when its sink or its source is ignored.
+
 ### `ALSA_UCM_LOOPBACK_DURATION`
 
 Optional loopback capture duration in seconds:
@@ -209,19 +232,22 @@ If unset, the job command uses `10`.
 Sink resources:
 
 ```bash
-alsa_ucm_test.py resource sinks --pairing "$ALSA_UCM_LOOPBACK_PAIRING"
+alsa_ucm_test.py resource sinks --pairing "$ALSA_UCM_LOOPBACK_PAIRING" \
+    --ignore "$ALSA_UCM_IGNORE"
 ```
 
 Source resources:
 
 ```bash
-alsa_ucm_test.py resource sources --pairing "$ALSA_UCM_LOOPBACK_PAIRING"
+alsa_ucm_test.py resource sources --pairing "$ALSA_UCM_LOOPBACK_PAIRING" \
+    --ignore "$ALSA_UCM_IGNORE"
 ```
 
 Loopback resources:
 
 ```bash
-alsa_ucm_test.py resource loopback --pairing "$ALSA_UCM_LOOPBACK_PAIRING"
+alsa_ucm_test.py resource loopback --pairing "$ALSA_UCM_LOOPBACK_PAIRING" \
+    --ignore "$ALSA_UCM_IGNORE"
 ```
 
 Example sink output:
@@ -232,6 +258,7 @@ SoundNumber: 0
 Verbs: HiFi
 SinksDevice: Speaker
 SinksDeviceName: Speaker
+IgnoreTest: False
 ```
 
 Example source output:
@@ -242,6 +269,7 @@ SoundNumber: 0
 Verbs: HiFi
 SourceDevice: Mic
 SourceDeviceName: Digital Microphone
+IgnoreTest: False
 ```
 
 Example loopback output:
@@ -254,6 +282,7 @@ SinksDevice: Speaker
 SinksDeviceName: Speaker
 SourceDevice: Mic
 SourceDeviceName: Digital Microphone
+IgnoreTest: False
 ```
 
 ## Test commands

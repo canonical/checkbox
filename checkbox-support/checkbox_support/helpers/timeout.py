@@ -37,6 +37,11 @@ from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 if TYPE_CHECKING:
+    # `multiprocessing.Queue` is a function at runtime, typeshed says:
+    # "Avoid using `multiprocessing.Queue` as a type annotation;
+    # use imports from multiprocessing.queues instead."
+    # https://github.com/python/typeshed/blob/main/stdlib/multiprocessing/__init__.pyi
+    from multiprocessing.queues import Queue as QueueT  # avoid name clash
     from typing import ParamSpec, TypeVar
 
     # this allows type checkers and LSPs to tie param and rtypes together
@@ -104,8 +109,8 @@ def run_with_timeout(
     Note: the function, *args and **kwargs must be picklable to use this.
     """
     assert timeout_s > 0, "Timeout must be more than 0"
-    result_queue: "multiprocessing.Queue[R]" = Queue()
-    exception_queue: "multiprocessing.Queue[BaseException]" = Queue()
+    result_queue: "QueueT[R]" = Queue()
+    exception_queue: "QueueT[BaseException]" = Queue()
 
     def _f(*args: "P.args", **kwargs: "P.kwargs"):
         os.setsid()

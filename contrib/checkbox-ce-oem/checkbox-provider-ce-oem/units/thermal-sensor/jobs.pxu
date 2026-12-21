@@ -59,6 +59,7 @@ estimated_duration: 5m
 environ:
     TZ_IGNORE_TEMP_CHECK
     TZ_KEEP_POWERED
+    TZ_ALLOW_NO_DATA
 requires:
     thermal_zones.testable_stable_id == "{{ stable_id }}"
 flags: also-after-suspend

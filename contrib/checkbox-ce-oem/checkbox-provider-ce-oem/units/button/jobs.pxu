@@ -40,12 +40,16 @@ id: ce-oem-interrupts-button-mapping
 _summary: Generates a interrupts and button mappings for further button test
 _description:
     A button-interrupts mapping resource that relies on the user specifying in config varirable.
-    Usage of parameter: INTERRUPTS_BUTTONS={name1} {name2} ...
+    Usage of parameter: INTERRUPTS_BUTTONS={name1} {name2} or {name 1}|{name 2}...
     e.g. INTERRUPTS_BUTTONS=s1 s2
+         or
+         INTERRUPTS_BUTTONS=s1 button|s2 button for the button name that with space in between
+    If the value contains a "|", names are split by "|" only.
 estimated_duration: 0.02
 plugin: resource
 environ: INTERRUPTS_BUTTONS
-command: resource_wrapper.sh -- resource_interrupts_button_mapping.sh
+command:
+    resource_wrapper.sh -- interrupts_button_test.py dump-resources --buttons="$INTERRUPTS_BUTTONS"
 
 id: check_interrupts_button_mapping_resource
 _summary: Check interrupts button mapping resource generation
@@ -55,7 +59,8 @@ imports: from com.canonical.plainbox import manifest
 requires: manifest.has_button == 'True'
 estimated_duration: 0.02
 environ: INTERRUPTS_BUTTONS
-command: resource_interrupts_button_mapping.sh
+command:
+    interrupts_button_test.py dump-resources --buttons="$INTERRUPTS_BUTTONS"
 
 unit: template
 template-resource: ce-oem-interrupts-button-mapping
@@ -67,8 +72,8 @@ _purpose:
 plugin: user-interact
 user: root
 category_id: button
-estimated_duration: 25s
+estimated_duration: 30s
 flags: also-after-suspend
-command: button_test.sh -t interrupts -n {name}
+command: interrupts_button_test.py detect --name "{name}"
 imports: from com.canonical.plainbox import manifest
 requires: manifest.has_button == 'True'

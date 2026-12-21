@@ -285,6 +285,7 @@ depends:
  {%- else %}
   suspend/suspend_advanced_auto
  {%- endif %}
+requires: cpuinfo.platform in ("i386", "x86_64")
 estimated_duration: 1.2
 command:
  if [ -e "$PLAINBOX_SESSION_SHARE"/{{ index }}_suspend_single_times.log ]; then

@@ -41,6 +41,7 @@ purpose: |
   their test jobs are skipped.
 plugin: resource
 estimated_duration: '5.0'
+category_id: com.canonical.plainbox::audio
 environ:
   - ALSA_UCM_LOOPBACK_PAIRING
   - ALSA_UCM_IGNORE

@@ -148,7 +148,7 @@ the LA1 commands with 16 key handles:
 class TacLA5(TacLA1):
     BASE_ID = 5
     NAME = "LA5"
-    HANDLES = range(0x8000, 0x8010)
+    HANDLES = range(0x8000, 0x800F + 1)  # 0x8000-0x800F
 ```
 
 ## Test plans

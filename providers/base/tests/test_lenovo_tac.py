@@ -27,7 +27,7 @@ class FakeTac:
             return bytes([0x81, 0, 0]) if cmd == 0xCA else bytes([1, 0])
         if cmd == 0xCA:
             pw, ident = req[3:35], req[35:51]
-            free = [s for s in range(0x8000, 0x8008) if s not in self.handles]
+            free = [s for s in lenovo_tac.Tac.HANDLES if s not in self.handles]
             if handle != 0x8000 or not free:
                 return bytes([0x81, 0, 0])
             self.handles[free[0]] = (pw, ident, bytes(range(1, 33)))
@@ -100,7 +100,7 @@ class LenovoTacTests(unittest.TestCase):
         class TacLA5(lenovo_tac.KeyStoreTac):
             BASE_ID = 5
             NAME = "LA5"
-            HANDLES = range(0x9000, 0x9002)
+            HANDLES = range(0x9000, 0x9001 + 1)
 
         self.addCleanup(lenovo_tac.Tac._bases.pop, 5)
         self.tac.base = 5
@@ -127,6 +127,7 @@ class LenovoTacTests(unittest.TestCase):
                 self.node.transact(b"\x5a")
 
     def test_handle_out_of_range(self):
+        # 0x8008 is one past the last LA1 key handle (0x8007)
         with self.assertRaises(lenovo_tac.TacError) as cm:
             lenovo_tac.lifecycle(self.node, 0x8008)
         self.assertIn("0x8000-0x8007", str(cm.exception))
@@ -186,11 +187,12 @@ class LenovoTacTests(unittest.TestCase):
 
 class LenovoTacHelperTests(unittest.TestCase):
     def test_parse_ignore(self):
-        handles = range(0x8000, 0x8008)
+        handles = lenovo_tac.Tac.HANDLES
         self.assertEqual(
             lenovo_tac.parse_ignore(" tac1:0x8003,0x8000 ", handles),
             {("tac1", 0x8003), (None, 0x8000)},
         )
+        # 0x8008 is not a key handle; the last one is 0x8007
         for bad in ("0x8008", "tacx:0x8000", "key0"):
             with self.assertRaises(lenovo_tac.TacError):
                 lenovo_tac.parse_ignore(bad, handles)

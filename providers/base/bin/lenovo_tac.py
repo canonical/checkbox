@@ -129,8 +129,9 @@ class Tac:
     BASE_ID = None
     NAME = None
     # Used also for a TAC that does not answer GET_VERSION, so that its
-    # jobs are made and fail instead of being skipped
-    HANDLES = range(0x8000, 0x8008)
+    # jobs are made and fail instead of being skipped.
+    # Key handles 0x8000-0x8007 (the spec range, both ends included)
+    HANDLES = range(0x8000, 0x8007 + 1)
 
     _bases = {}
 

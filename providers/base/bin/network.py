@@ -37,7 +37,12 @@ import tempfile
 import threading
 import time
 import typing as t
-from argparse import ArgumentParser, Namespace, RawTextHelpFormatter
+from argparse import (
+    ArgumentParser,
+    ArgumentTypeError,
+    Namespace,
+    RawTextHelpFormatter,
+)
 from collections.abc import Mapping
 from contextlib import contextmanager, suppress
 from pathlib import Path
@@ -1137,6 +1142,70 @@ def interface_test(args: Namespace):
         return 3
 
 
+def positive_int(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = 0
+    if number <= 0:
+        raise ArgumentTypeError(
+            "expected a positive integer, got '{}'".format(value)
+        )
+    return number
+
+
+def percentage(value: str) -> int:
+    try:
+        number = int(value)
+    except ValueError:
+        number = -1
+    if not 0 <= number <= 100:
+        raise ArgumentTypeError(
+            "expected an integer from 0 to 100, got '{}'".format(value)
+        )
+    return number
+
+
+def ipv4_address(value: str) -> str:
+    try:
+        return str(ipaddress.IPv4Address(value))
+    except ValueError:
+        raise ArgumentTypeError(
+            "expected an IPv4 address, got '{}'".format(value)
+        )
+
+
+def peer_test(args: Namespace) -> int:
+    """Run one iperf3 TCP stream from an interface to a peer you set up.
+
+    Unlike "test", this leaves your other interfaces up, so you can use
+    it on a VLAN, bond or VF you have already configured.
+    """
+    if not args.interface or not os.path.isdir(
+        os.path.join("/sys/class/net", args.interface)
+    ):
+        logger.error("Interface %s does not exist", args.interface)
+        return 1
+    test_args = Namespace(
+        interface=args.interface,
+        target=args.target,
+        test_type="iperf",
+        iperf3=True,
+        datasize=None,
+        runtime=args.runtime,
+        scan_timeout=60,
+        iface_timeout=120,
+        fail_threshold=args.fail_threshold,
+        cpu_load_fail_threshold=100,
+        num_runs=1,
+        underspeed_ok=False,
+        num_threads=1,
+        reverse=args.reverse,
+        dont_toggle_ifaces=True,
+    )
+    return interface_test(test_args)
+
+
 def interface_info(args: Namespace):
 
     info_set = ""
@@ -1343,6 +1412,28 @@ TEST_TARGET_IPERF = iperf-server.example.com
         action="store_true",
         help="Do not turn of other interfaces while testing.",
     )
+
+    peer_parser = subparsers.add_parser(
+        "peer-test",
+        help="Run a TCP iperf3 test against a peer you set up",
+    )
+    peer_parser.add_argument("-i", "--interface", type=str, required=True)
+    peer_parser.add_argument("--target", type=ipv4_address, required=True)
+    peer_parser.add_argument("--runtime", type=positive_int, required=True)
+    peer_parser.add_argument(
+        "--fail-threshold",
+        type=percentage,
+        required=True,
+        help="Minimum throughput as a percentage of the link speed",
+    )
+    peer_parser.add_argument(
+        "--reverse",
+        default=False,
+        action="store_true",
+        help="The peer sends and this machine receives",
+    )
+    peer_parser.add_argument("--debug", default=False, action="store_true")
+    peer_parser.set_defaults(func=peer_test)
 
     # Sub info options
     info_parser.add_argument("-i", "--interface", type=str, required=True)

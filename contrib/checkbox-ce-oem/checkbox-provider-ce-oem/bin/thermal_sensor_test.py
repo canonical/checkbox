@@ -503,6 +503,14 @@ def thermal_monitor_test(args: argparse.Namespace):
                 "Error: Unable to resolve thermal zone for "
                 f"stable_id={args.stable_id}"
             )
+        # a zone that vanished since discovery (e.g. after resume) must
+        # not let the group pass on the zones that are left
+        if args.zone_count is not None and len(names) != args.zone_count:
+            raise SystemExit(
+                f"Error: expected {args.zone_count} zones for "
+                f"stable_id={args.stable_id}, found {len(names)}: "
+                f"{' '.join(names)}"
+            )
 
     if args.extra_commands == "stress-ng":
         cmd = (
@@ -577,6 +585,7 @@ def dump_thermal_zones(args: argparse.Namespace):
         print(f"type: {first.type}")
         print(f"stable_id: {stable_id}")
         print(f'testable_stable_id: {"none" if skip else stable_id}')
+        print(f"zone_count: {len(nodes)}")
 
         # WARNING: fields with .join probably shouldn't be interpolated in
         # a templated job
@@ -729,6 +738,15 @@ def register_arguments():
         type=str,
         default=None,
         help="Use with --stable-id to further disambiguate zones",
+    )
+    monitor_parser.add_argument(
+        "--zone-count",
+        type=int,
+        default=None,
+        help=(
+            "Use with --stable-id: fail unless the group has exactly this "
+            "many zones (zone_count from the resource job)"
+        ),
     )
     monitor_parser.add_argument(
         "-d",

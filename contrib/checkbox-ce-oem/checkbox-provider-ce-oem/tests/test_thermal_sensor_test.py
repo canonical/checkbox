@@ -3,6 +3,7 @@ import unittest
 import argparse
 import tempfile
 import io
+import shutil
 from unittest import mock
 from unittest.mock import PropertyMock
 from pathlib import Path
@@ -402,6 +403,7 @@ class StableIdentityTest(unittest.TestCase):
             name=None,
             stable_id=pkg_id,
             zone_type="x86_pkg_temp",
+            zone_count=2,
             duration=1,
             extra_commands="true",
         )
@@ -422,6 +424,34 @@ class StableIdentityTest(unittest.TestCase):
         )
         self.assertIn("1 of 2 zones", str(ctx.exception))
         self.assertIn("thermal_zone1", str(ctx.exception))
+
+    def test_dump_reports_zone_count(self):
+        self._nova_lake_zones()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            thermal_sensor_test.dump_thermal_zones(None)
+        records = out.getvalue().strip().split("\n\n")
+        self.assertIn("zone_count: 1\n", records[0])
+        self.assertIn("zone_count: 2\n", records[1])
+
+    def test_monitor_fails_when_group_lost_a_zone(self):
+        pkg_id = self._nova_lake_zones()
+        # one die's zone is gone, e.g. not re-registered after resume
+        shutil.rmtree(str(self.root / "thermal_zone2"))
+        args = argparse.Namespace(
+            name=None,
+            stable_id=pkg_id,
+            zone_type="x86_pkg_temp",
+            zone_count=2,
+            duration=1,
+            extra_commands="true",
+        )
+        with mock.patch.object(thermal_sensor_test, "monitor_zone") as mocked:
+            with self.assertRaises(SystemExit) as ctx:
+                thermal_sensor_test.thermal_monitor_test(args)
+
+        mocked.assert_not_called()
+        self.assertIn("expected 2 zones", str(ctx.exception))
+        self.assertIn("found 1: thermal_zone1", str(ctx.exception))
 
     def test_dump_reports_temp_available(self):
         self._zone("thermal_zone0", "cpu-thermal")
@@ -514,6 +544,7 @@ class StableIdentityTest(unittest.TestCase):
             name=None,
             stable_id=pkg_id,
             zone_type="x86_pkg_temp",
+            zone_count=2,
             duration=1,
             extra_commands="true",
         )

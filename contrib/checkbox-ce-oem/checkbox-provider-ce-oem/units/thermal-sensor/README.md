@@ -106,10 +106,13 @@ unit:
 
 - `dump` prints one resource record for the group, so one test job is
   generated. Per-zone fields such as `name` list one space-separated value
-  per zone.
+  per zone, and `zone_count` is the number of zones in the group.
 - `monitor --stable-id` checks every zone in the group and fails if any of
-  them fails. A zone without data that `TZ_ALLOW_NO_DATA` allows is left
-  out; the other zones of the group are still checked.
+  them fails. The test job passes `--zone-count`, so the test also fails if
+  the group no longer has as many zones as at discovery, for example when a
+  zone is not registered again after resume. A zone without data that
+  `TZ_ALLOW_NO_DATA` allows is left out; the other zones of the group are
+  still checked.
 - `snapshot` writes one row for the group, listing all its zones, so a zone
   that disappears or is renumbered after resume is reported by `compare`.
 

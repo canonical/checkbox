@@ -1,0 +1,13 @@
+# Copyright 2026 Canonical Ltd.
+# SPDX-License-Identifier: GPL-3.0-only
+id: kernel/running-release
+summary: Verify the running kernel matches the expected release
+purpose: |
+  This test checks that the running kernel matches DPU_EXPECTED_KERNEL
+  by comparing it with uname -r. Before the test, set DPU_EXPECTED_KERNEL
+  to the kernel the image should boot, otherwise the test fails.
+plugin: shell
+estimated_duration: 1
+environ:
+  - DPU_EXPECTED_KERNEL
+command: dpu_kernel.py

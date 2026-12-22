@@ -22,14 +22,14 @@ The test is performed by the following steps:
     6. report the result and return associated values back to plainbox.
 """
 
-import sys
-import subprocess
-import os
 import collections
-import tempfile
-import logging
-import errno
 import contextlib
+import errno
+import logging
+import os
+import subprocess
+import sys
+import tempfile
 
 PLAINBOX_SESSION_SHARE = os.environ.get("PLAINBOX_SESSION_SHARE", "")
 FOLDER_TO_MOUNT = tempfile.mkdtemp()
@@ -49,6 +49,7 @@ ch = logging.StreamHandler(sys.stdout)
 ch.setFormatter(logging.Formatter("%(levelname)s:%(message)s"))
 log = logging.getLogger("")
 log.addHandler(ch)
+logger = logging.getLogger(__name__)
 
 
 class RandomData:
@@ -58,7 +59,7 @@ class RandomData:
     This class is ported from the original checkbox script.
     """
 
-    def __init__(self, size):
+    def __init__(self, size: int):
         """
         init method of class RandomData.
 
@@ -91,7 +92,7 @@ class RandomData:
             word_deque.rotate(int(seed_deque[0]))
             seed_deque.rotate(1)
 
-    def _write_test_data_file(self, size):
+    def _write_test_data_file(self, size: int):
         data = self._generate_test_data()
         while os.path.getsize(self.tfile.name) < size:
             self.tfile.write(next(data).encode("UTF-8"))
@@ -99,7 +100,7 @@ class RandomData:
         return self
 
 
-def get_partition_info():
+def get_partition_info() -> str:
     """
     get partition info.
 
@@ -109,7 +110,7 @@ def get_partition_info():
     return: a string which is a partition name. e.g. sdb1
     """
     if not PLAINBOX_SESSION_SHARE:
-        logging.error("no PLAINBOX_SESSION_SHARE is defined.")
+        logger.error("no PLAINBOX_SESSION_SHARE is defined.")
         sys.exit(1)
     file_lines = ""
     info_path = os.path.join(PLAINBOX_SESSION_SHARE, USB_INSERT_INFO)
@@ -118,22 +119,19 @@ def get_partition_info():
             file_lines = file_usb_insert_info.readlines()
     except OSError as e:
         if e.errno == errno.ENOENT:
-            logging.error(
-                "%s info file was not found. \
-                           Did the insertion test was run successfully?"
-                % USB_INSERT_INFO
-            )
+            logger.error(f"{USB_INSERT_INFO} info file was not found. \
+                           Did the insertion test was run successfully?")
         sys.exit(1)
     # TODO: need to be smarter
     if len(file_lines) == 1:
         partition = file_lines[0].strip()
     else:
-        logging.error("has no idea which partition to mount or not found")
+        logger.error("has no idea which partition to mount or not found")
         sys.exit(1)
     return partition
 
 
-def run_read_write_test():
+def run_read_write_test() -> None:
     """try to mount the partition candidates."""
     # random file as a benchmark, a "source" file
     with gen_random_file() as random_file:
@@ -152,7 +150,7 @@ def run_read_write_test():
 
 
 @contextlib.contextmanager
-def mount_usb_storage(partition):
+def mount_usb_storage(partition: str):
     """
     initialize the configuration so we could get ready to test jobs.
 
@@ -162,7 +160,7 @@ def mount_usb_storage(partition):
 
     TODO: this function should be smarter and not completed enough
     """
-    logging.debug("try to mount usb storage for testing")
+    logger.debug("try to mount usb storage for testing")
 
     try:
         device_to_mount = os.path.join("/dev", partition)
@@ -186,38 +184,36 @@ def mount_usb_storage(partition):
         # means something wrong.
         # quit this script and return a non-zero value to plainbox
         if subprocess.call(["mount", device_to_mount, FOLDER_TO_MOUNT]):
-            logging.error(
-                "mount {} on {} failed.".format(
-                    device_to_mount, FOLDER_TO_MOUNT
-                )
+            logger.error(
+                f"mount {device_to_mount} on {FOLDER_TO_MOUNT} failed."
             )
             sys.exit(1)
         else:
-            logging.debug(
-                "mount %s on %s successfully."
-                % (device_to_mount, FOLDER_TO_MOUNT)
+            logger.debug(
+                f"mount {device_to_mount} on {FOLDER_TO_MOUNT} successfully."
             )
         yield
     finally:
-        logging.info("context manager exit: unmount USB storage")
+        logger.info("context manager exit: unmount USB storage")
         if subprocess.call(["umount", FOLDER_TO_MOUNT]):
-            logging.warning("umount %s failed." % FOLDER_TO_MOUNT)
+            logger.warning(f"umount {FOLDER_TO_MOUNT} failed.")
         else:
-            logging.info("umount %s successfully." % FOLDER_TO_MOUNT)
+            logger.info(f"umount {FOLDER_TO_MOUNT} successfully.")
 
 
-def read_test(random_file):
+def read_test(random_file: RandomData) -> None:
     """perform the read test."""
-    logging.debug("===================")
-    logging.debug("reading test begins")
-    logging.debug("===================")
-    read_test_list = []
+    logger.debug("===================")
+    logger.debug("reading test begins")
+    logger.debug("===================")
+
     for idx in range(REPETITION_NUM):
-        read_test_list.append(read_test_unit(random_file, str(idx)))
+        read_test_unit(random_file, str(idx))
+
     print("PASS: all reading tests passed.")
 
 
-def read_test_unit(random_source_file, idx=""):
+def read_test_unit(random_source_file: RandomData, idx: str = "") -> None:
     """
     perform the read test.
 
@@ -242,45 +238,41 @@ def read_test_unit(random_source_file, idx=""):
         ["md5sum", random_source_file.tfile.name], stdout=subprocess.PIPE
     )
     source_md5sum = process.communicate()[0].decode().split(" ")[0]
-    logging.debug(f"{tfile_md5sum} {path_random_file} (verified)")
-    logging.debug(f"{source_md5sum} {random_source_file.tfile.name} (source)")
+    logger.debug(f"{tfile_md5sum} {path_random_file} (verified)")
+    logger.debug(f"{source_md5sum} {random_source_file.tfile.name} (source)")
     # Clean the target file
     os.remove(path_random_file)
     # verify the md5sum
     if tfile_md5sum == source_md5sum:
         print(
-            "PASS: READING TEST: %s passes md5sum comparison."
-            % path_random_file
+            f"PASS: READING TEST: {path_random_file} passes md5sum comparison."
         )
     else:
         # failed in the reading test
         # tell plainbox the failure code
-        logging.warning(
-            "FAIL: READING TEST: %s failed in md5sum comparison."
-            % path_random_file
+        logger.warning(
+            f"FAIL: READING TEST: {path_random_file} failed in md5sum comparison."
         )
         sys.exit(1)
 
 
-def write_test(random_file):
+def write_test(random_file: RandomData) -> None:
     """perform a writing test."""
-    logging.debug("===================")
-    logging.debug("writing test begins")
-    logging.debug("===================")
-    write_speed_list = []
+    logger.debug("===================")
+    logger.debug("writing test begins")
+    logger.debug("===================")
+    write_speed_list: "list[float]" = []
     for idx in range(REPETITION_NUM):
         write_speed_list.append(write_test_unit(random_file, str(idx)))
     average_speed = sum(write_speed_list) / REPETITION_NUM
     file_size_in_mb = RANDOM_FILE_SIZE / (1024 * 1024)
     print(
-        "Average writing speed is: {:.3f} MB/s "
-        "({}x{} MB files were written)".format(
-            average_speed, REPETITION_NUM, file_size_in_mb
-        )
+        f"Average writing speed is: {average_speed:.3f} MB/s "
+        f"({REPETITION_NUM}x{file_size_in_mb} MB files were written)"
     )
 
 
-def write_test_unit(random_file, idx=""):
+def write_test_unit(random_file: RandomData, idx: str = "") -> float:
     """
     perform the writing test.
 
@@ -305,12 +297,12 @@ def write_test_unit(random_file, idx=""):
         stdout=subprocess.PIPE,
         env={"LC_NUMERIC": "C"},
     )
-    logging.debug("Apply command: %s" % process.args)
+    logger.debug(f"Apply command: {process.args}")
     # will get something like
     # ['2048+1 records in', '2048+1 records out',
     # '1049076 bytes (1.0 MB) copied, 0.00473357 s, 222 MB/s', '']
     list_dd_message = process.communicate()[0].decode().split("\n")
-    logging.debug(list_dd_message)
+    logger.debug(list_dd_message)
 
     dd_speed = float(list_dd_message[2].split(" ")[-2])
     units = list_dd_message[2].split(" ")[-1]
@@ -321,15 +313,15 @@ def write_test_unit(random_file, idx=""):
     else:
         sys.exit("Unknown units in dd output.")
 
-    dmesg = subprocess.run(["dmesg"], stdout=subprocess.PIPE)
+    dmesg = subprocess.run(["dmesg"], check=False, stdout=subprocess.PIPE)
     # lp:1852510 - check there weren't any i/o errors sent to dmesg when the
     # test files were sync'ed to the disk
     if "I/O error" in dmesg.stdout.decode():
         print("ERROR: I/O errors found in dmesg")
         sys.exit(1)
     else:
-        logging.debug("No I/O errors found in dmesg")
-    print("PASS: WRITING TEST: %s" % target_file)
+        logger.debug("No I/O errors found in dmesg")
+    print(f"PASS: WRITING TEST: {target_file}")
 
     return dd_speed_mb
 
@@ -341,25 +333,26 @@ def gen_random_file():
 
     :return: a RandomData object
     """
-    logging.debug("generating a random file")
+    logger.debug("generating a random file")
+    random_file = None
     try:
         random_file = RandomData(RANDOM_FILE_SIZE)
         yield random_file
     finally:
-        logging.info("Remove temporary folders and files.")
+        logger.info("Remove temporary folders and files.")
         # delete the mount folder
         try:
             os.rmdir(FOLDER_TO_MOUNT)
         except OSError:
-            logging.warning(
-                "Failed to remove %s (mount folder not empty)."
-                % FOLDER_TO_MOUNT
+            logger.warning(
+                f"Failed to remove {FOLDER_TO_MOUNT} (mount folder not empty)."
             )
         # delete the random file (source file of a writing test)
-        os.unlink(random_file.tfile.name)
+        if random_file:
+            os.unlink(random_file.tfile.name)
 
 
-def get_md5sum(file_to_check):
+def get_md5sum(file_to_check: str) -> "str | None":
     """
     get md5sum of file_to_check.
 
@@ -376,19 +369,16 @@ def get_md5sum(file_to_check):
         # will be returned by communicate() in this case
         md5sum = process.communicate()[0].decode().split(" ")[0]
         if md5sum:
-            logging.debug(f"MD5SUM of {file_to_check}: {md5sum}")
+            logger.debug(f"MD5SUM of {file_to_check}: {md5sum}")
             return md5sum
         else:
-            logging.error("Could not found file to check its MD5SUM. \
+            logger.error("Could not found file to check its MD5SUM. \
                            Check the folder permission?")
             sys.exit(1)
     except OSError as e:
         if e.errno == errno.ENOENT:
-            logging.error(
-                "%s info file was not found. \
-                           Did the insertion test was run successfully?"
-                % USB_INSERT_INFO
-            )
+            logger.error(f"{USB_INSERT_INFO} info file was not found. \
+                           Did the insertion test was run successfully?")
             sys.exit(1)
 
 

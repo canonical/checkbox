@@ -564,7 +564,7 @@ def monitor_zone(target_name: str, duration: int, cmd: str):
 
 def dump_thermal_zones(args: argparse.Namespace):
     for stable_id, nodes in group_thermal_zones().items():
-        first = nodes[0]
+        first = nodes[0]  # first member of the group
         node_available = [node.temperature_available for node in nodes]
         available = all(node_available)
         # TZ_SKIP always skips; TZ_ALLOW_NO_DATA only skips a group when
@@ -572,31 +572,28 @@ def dump_thermal_zones(args: argparse.Namespace):
         skip = _zone_type_listed("TZ_SKIP", first.type) or (
             not any(node_available) and _no_data_allowed(first.type)
         )
-        # testable_stable_id lets a job gate on its own zone with a single
-        # comparison; plainbox evaluates each comparison of a requires
-        # expression against any record, not against the same record.
-        # A group of zones sharing a stable_id is one record, otherwise
-        # the template would instantiate clashing jobs with the same id.
-        # Per-zone fields list one space-separated value per zone.
+
+        # these are used in the resource job
+        print(f"type: {first.type}")
+        print(f"stable_id: {stable_id}")
+        print(f'testable_stable_id: {"none" if skip else stable_id}')
+
+        # WARNING: fields with .join probably shouldn't be interpolated in
+        # a templated job
+        # - they were here before the migration to group-based stable id
+        # - assume info only
+        print(f'name: {" ".join(node.name for node in nodes)}')
+        print(f'mode: {" ".join(node.mode for node in nodes)}')
+        print(f'sysfs_path: {" ".join(node.sysfs_path for node in nodes)}')
+        print(f"device_path: {first.device_path}")
+        print(f"of_node_path: {first.of_node_path}")
+        print(f"firmware_node_path: {first.firmware_node_path}")
         print(
-            (
-                "name: {}\nmode: {}\ntype: {}\nstable_id: {}\n"
-                "device_path: {}\nof_node_path: {}\n"
-                "firmware_node_path: {}\ncdev_types: {}\n"
-                "temp_available: {}\ntestable_stable_id: {}\n"
-            ).format(
-                " ".join(node.name for node in nodes),
-                " ".join(node.mode for node in nodes),
-                first.type,
-                stable_id,
-                first.device_path,
-                first.of_node_path,
-                first.firmware_node_path,
-                " ".join("|".join(node.cdev_types) for node in nodes),
-                available,
-                "none" if skip else stable_id,
-            )
+            "cdev_types:",
+            " ".join("|".join(node.cdev_types) for node in nodes),
         )
+        print(f"temp_available: {available}")
+        print()
 
 
 def snapshot_thermal_zones(args: argparse.Namespace):

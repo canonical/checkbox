@@ -1,0 +1,24 @@
+id: watchdog-full
+unit: test plan
+name: Watchdog tests
+description: Watchdog tests for Ubuntu Core devices
+include: []
+nested_part:
+  - watchdog-manual
+  - watchdog-automated
+---
+id: watchdog-manual
+unit: test plan
+name: Manual watchdog tests
+description: Manual watchdog tests for Ubuntu Core devices
+include: []
+---
+id: watchdog-automated
+unit: test plan
+name: Automated watchdog tests
+description: Automated watchdog tests for Ubuntu Core devices
+include:
+  - watchdog/detect
+  - watchdog/systemd-config
+  - watchdog/trigger-system-reset-auto
+  - watchdog/post-trigger-system-reset-auto

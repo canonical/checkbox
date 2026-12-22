@@ -98,6 +98,24 @@ identity in this order:
 3. `device`
 4. thermal `type`
 
+Some zones expose nothing but their type. For example, `x86_pkg_temp`
+registers one zone per CPU die without a parent device, and the kernel does
+not expose which die a zone belongs to. Zones that share a type and source
+cannot be told apart, so they share a `stable_id` and are handled as one
+unit:
+
+- `dump` prints one resource record for the group, so one test job is
+  generated. Per-zone fields such as `name` list one space-separated value
+  per zone, and `zone_count` is the number of zones in the group.
+- `monitor --stable-id` checks every zone in the group and fails if any of
+  them fails. The test job passes `--zone-count`, so the test also fails if
+  the group no longer has as many zones as at discovery, for example when a
+  zone is not registered again after resume. A zone without data that
+  `TZ_ALLOW_NO_DATA` allows is left out; the other zones of the group are
+  still checked.
+- `snapshot` writes one row for the group, listing all its zones, so a zone
+  that disappears or is renumbered after resume is reported by `compare`.
+
 Bound cooling-device types (`cdev*`) are not used: they change with driver
 state (for example a GPU devfreq cooling device appears or disappears with
 its driver), which would change the stable ID between the resource job and
@@ -197,7 +215,9 @@ TZ_ALLOW_NO_DATA=cv0-thermal|cv1-thermal|cv2-thermal
 The `thermal_zones` resource then reports `testable_stable_id: none` for a
 listed zone that has no data at discovery, and its temperature job, which
 requires `thermal_zones.testable_stable_id == "<its stable_id>"`, is skipped.
-Listed zones that do report data are tested normally.
+Listed zones that do report data are tested normally. For a group of zones
+that share a `stable_id`, the job is skipped only when no zone of the group
+has data; otherwise it runs and checks every zone that has data.
 
 ## Configuring `TZ_KEEP_POWERED`
 

@@ -3,6 +3,7 @@ import unittest
 import argparse
 import tempfile
 import io
+import shutil
 from unittest import mock
 from unittest.mock import PropertyMock
 from pathlib import Path
@@ -21,8 +22,7 @@ class ThermalMonitorTest(unittest.TestCase):
         Checking Thermal zone file exists
         """
         mock_results = ["apcitz", "enabled", "32000"]
-        expected_result = ["fake-thermal"]
-        expected_result.extend(mock_results)
+        expected_result = ["fake-thermal", "apcitz", "enabled", 32000]
         mock_file.return_value = True
         mock_text.side_effect = mock_results
 
@@ -160,17 +160,17 @@ class ThermalMonitorTest(unittest.TestCase):
         mock_thermal_monitor.side_effect = monitor_factory
 
         self.assertEqual(
-            thermal_sensor_test.resolve_thermal_zone_name(
+            thermal_sensor_test.resolve_thermal_zone_names(
                 "match-id", zone_type="x86_pkg_temp"
             ),
-            "thermal_zone1",
+            ["thermal_zone1"],
         )
 
-    @mock.patch("thermal_sensor_test.resolve_thermal_zone_name")
+    @mock.patch("thermal_sensor_test.resolve_thermal_zone_names")
     def test_monitor_fails_when_stable_id_cannot_be_resolved(
         self, mock_resolve
     ):
-        mock_resolve.return_value = None
+        mock_resolve.return_value = []
         mock_args = mock.Mock(
             return_value=argparse.Namespace(
                 name=None,
@@ -246,8 +246,8 @@ class ThermalMonitorTest(unittest.TestCase):
             after.write_text(after_data)
 
             args = argparse.Namespace(
-                before=str(before),
-                after=str(after),
+                before=before,
+                after=after,
                 allow_legacy_id_upgrade=False,
                 fail_on_diff=False,
             )
@@ -278,6 +278,38 @@ class ThermalMonitorTest(unittest.TestCase):
             output,
         )
 
+    def test_compare_thermal_snapshots_legacy_id_upgrade_output(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            before = Path(tmpdir).joinpath("before.tsv")
+            after = Path(tmpdir).joinpath("after.tsv")
+            before.write_text("old-id\tthermal_zone1\tcpu\t/old/cpu\n")
+            after.write_text("new-id\tthermal_zone1\tcpu\t/new/cpu\n")
+
+            args = argparse.Namespace(
+                before=before,
+                after=after,
+                allow_legacy_id_upgrade=True,
+                fail_on_diff=False,
+            )
+            with mock.patch("sys.stdout", new_callable=io.StringIO) as stdout:
+                thermal_sensor_test.compare_thermal_snapshots(args)
+                output = stdout.getvalue()
+
+        self.assertIn(
+            (
+                "summary: before=1 after=1 missing=0 new=0 "
+                "stable_id_upgraded=1 identity_changed=0 renumbered=0"
+            ),
+            output,
+        )
+        self.assertIn(
+            (
+                "stable_id_upgraded: type=cpu old-id -> new-id "
+                "name=thermal_zone1 stable_source=/old/cpu -> /new/cpu\n"
+            ),
+            output,
+        )
+
 
 class StableIdentityTest(unittest.TestCase):
     """stable_id must not follow cdev bindings when the type is unique."""
@@ -286,7 +318,7 @@ class StableIdentityTest(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
         patcher = mock.patch.object(
-            thermal_sensor_test, "SYS_THERMAL_PATH", self.tmp.name
+            thermal_sensor_test, "SYS_THERMAL_PATH", self.root
         )
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -320,6 +352,106 @@ class StableIdentityTest(unittest.TestCase):
 
         self.assertEqual(node.stable_source, "cpu-thermal")
         self.assertEqual(node.stable_id, before)
+
+    def _nova_lake_zones(self):
+        # one x86_pkg_temp zone per CPU die, neither has a device link,
+        # so type is the only identity they expose
+        self._zone("thermal_zone0", "acpitz")
+        self._zone("thermal_zone1", "x86_pkg_temp")
+        self._zone("thermal_zone2", "x86_pkg_temp")
+        return thermal_sensor_test.ThermalMonitor("thermal_zone1").stable_id
+
+    def test_dump_groups_indistinguishable_zones(self):
+        pkg_id = self._nova_lake_zones()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            thermal_sensor_test.dump_thermal_zones(None)
+        records = out.getvalue().strip().split("\n\n")
+
+        self.assertEqual(len(records), 2)
+        self.assertEqual(
+            sum("stable_id: {}\n".format(pkg_id) in r for r in records), 1
+        )
+        self.assertIn("name: thermal_zone1 thermal_zone2\n", records[1])
+
+    def test_snapshot_groups_indistinguishable_zones(self):
+        pkg_id = self._nova_lake_zones()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            thermal_sensor_test.snapshot_thermal_zones(
+                argparse.Namespace(output=None)
+            )
+        self.assertIn(
+            "{}\tthermal_zone1 thermal_zone2\tx86_pkg_temp\t"
+            "x86_pkg_temp\n".format(pkg_id),
+            out.getvalue(),
+        )
+
+    def test_snapshot_writes_to_output_path(self):
+        pkg_id = self._nova_lake_zones()
+        output = self.root.joinpath("snapshot.tsv")
+        thermal_sensor_test.snapshot_thermal_zones(
+            argparse.Namespace(output=output)
+        )
+        self.assertIn(
+            "{}\tthermal_zone1 thermal_zone2\tx86_pkg_temp\t"
+            "x86_pkg_temp\n".format(pkg_id),
+            output.read_text(),
+        )
+
+    def test_monitor_fails_when_any_zone_in_group_fails(self):
+        pkg_id = self._nova_lake_zones()
+        args = argparse.Namespace(
+            name=None,
+            stable_id=pkg_id,
+            zone_type="x86_pkg_temp",
+            zone_count=2,
+            duration=1,
+            extra_commands="true",
+        )
+
+        def monitor_zone(name, duration, cmd):
+            if name == "thermal_zone1":
+                raise SystemExit(1)
+
+        with mock.patch.object(
+            thermal_sensor_test, "monitor_zone", side_effect=monitor_zone
+        ) as mocked:
+            with self.assertRaises(SystemExit) as ctx:
+                thermal_sensor_test.thermal_monitor_test(args)
+
+        self.assertEqual(
+            [c.args[0] for c in mocked.call_args_list],
+            ["thermal_zone1", "thermal_zone2"],
+        )
+        self.assertIn("1 of 2 zones", str(ctx.exception))
+        self.assertIn("thermal_zone1", str(ctx.exception))
+
+    def test_dump_reports_zone_count(self):
+        self._nova_lake_zones()
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+            thermal_sensor_test.dump_thermal_zones(None)
+        records = out.getvalue().strip().split("\n\n")
+        self.assertIn("zone_count: 1\n", records[0])
+        self.assertIn("zone_count: 2\n", records[1])
+
+    def test_monitor_fails_when_group_lost_a_zone(self):
+        pkg_id = self._nova_lake_zones()
+        # one die's zone is gone, e.g. not re-registered after resume
+        shutil.rmtree(str(self.root / "thermal_zone2"))
+        args = argparse.Namespace(
+            name=None,
+            stable_id=pkg_id,
+            zone_type="x86_pkg_temp",
+            zone_count=2,
+            duration=1,
+            extra_commands="true",
+        )
+        with mock.patch.object(thermal_sensor_test, "monitor_zone") as mocked:
+            with self.assertRaises(SystemExit) as ctx:
+                thermal_sensor_test.thermal_monitor_test(args)
+
+        mocked.assert_not_called()
+        self.assertIn("expected 2 zones", str(ctx.exception))
+        self.assertIn("found 1: thermal_zone1", str(ctx.exception))
 
     def test_dump_reports_temp_available(self):
         self._zone("thermal_zone0", "cpu-thermal")
@@ -374,6 +506,69 @@ class StableIdentityTest(unittest.TestCase):
             {"TZ_ALLOW_NO_DATA": "all", "TZ_KEEP_POWERED": "cv0-thermal:/x"}
         )
         self.assertIn("testable_stable_id: {}".format(node.stable_id), output)
+
+    def _enodata_for(self, *zone_names):
+        real_read_text = Path.read_text
+
+        def read_text(path, *a, **kw):
+            if path.name == "temp" and path.parent.name in zone_names:
+                raise OSError(errno.ENODATA, "No data available")
+            return real_read_text(path, *a, **kw)
+
+        return mock.patch.object(
+            Path, "read_text", autospec=True, side_effect=read_text
+        )
+
+    def _dump_group_with_enodata(self, *zone_names):
+        pkg_id = self._nova_lake_zones()
+        env = {"TZ_ALLOW_NO_DATA": "all"}
+        with mock.patch.dict("os.environ", env, clear=True):
+            with self._enodata_for(*zone_names):
+                with mock.patch("sys.stdout", new_callable=io.StringIO) as out:
+                    thermal_sensor_test.dump_thermal_zones(None)
+        return pkg_id, out.getvalue()
+
+    def test_dump_keeps_group_testable_when_one_zone_has_data(self):
+        pkg_id, output = self._dump_group_with_enodata("thermal_zone1")
+        self.assertIn("testable_stable_id: {}\n".format(pkg_id), output)
+
+    def test_dump_skips_group_when_no_zone_has_data(self):
+        pkg_id, output = self._dump_group_with_enodata(
+            "thermal_zone1", "thermal_zone2"
+        )
+        self.assertNotIn("testable_stable_id: {}\n".format(pkg_id), output)
+
+    def _monitor_group_with_enodata(self, *zone_names):
+        pkg_id = self._nova_lake_zones()
+        args = argparse.Namespace(
+            name=None,
+            stable_id=pkg_id,
+            zone_type="x86_pkg_temp",
+            zone_count=2,
+            duration=1,
+            extra_commands="true",
+        )
+        env = {"TZ_ALLOW_NO_DATA": "all"}
+        with mock.patch.dict("os.environ", env, clear=True):
+            with self._enodata_for(*zone_names):
+                with mock.patch.object(
+                    thermal_sensor_test,
+                    "monitor_zone",
+                    side_effect=SystemExit("Error: stuck"),
+                ) as mocked:
+                    with self.assertRaises(SystemExit):
+                        thermal_sensor_test.thermal_monitor_test(args)
+        return [c.args[0] for c in mocked.call_args_list]
+
+    def test_monitor_tests_readable_zones_of_no_data_group(self):
+        monitored = self._monitor_group_with_enodata("thermal_zone1")
+        self.assertEqual(monitored, ["thermal_zone2"])
+
+    def test_monitor_tests_all_zones_when_none_has_data(self):
+        monitored = self._monitor_group_with_enodata(
+            "thermal_zone1", "thermal_zone2"
+        )
+        self.assertEqual(monitored, ["thermal_zone1", "thermal_zone2"])
 
     def test_monitor_fails_clearly_on_enodata(self):
         self._zone("thermal_zone0", "gpu-thermal")
@@ -554,3 +749,7 @@ class KeepPoweredTest(unittest.TestCase):
             self._failing_restore, body_error="Error: test failed"
         )
         self.assertEqual(error, "Error: test failed")
+
+
+if __name__ == "__main__":
+    unittest.main()

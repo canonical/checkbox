@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
+import argparse
 import errno
-import os
-import sys
-import time
+import hashlib
 import logging
+import os
 import shlex
 import subprocess
-import argparse
-import hashlib
+import sys
+import time
+from collections import defaultdict
+from collections.abc import Sequence
 from contextlib import contextmanager
 from pathlib import Path
+from typing import NamedTuple
 
-SYS_THERMAL_PATH = "/sys/class/thermal"
+SYS_THERMAL_PATH = Path("/sys/class/thermal")
 
 
 def init_logger():
@@ -19,7 +22,7 @@ def init_logger():
     Set the logger to log DEBUG and INFO to stdout, and
     WARNING, ERROR, CRITICAL to stderr.
     """
-    root_logger = logging.getLogger()
+    root_logger = logging.getLogger(__name__)
     root_logger.setLevel(logging.INFO)
     logger_format = "%(asctime)s %(levelname)-8s %(message)s"
     date_format = "%Y-%m-%d %H:%M:%S"
@@ -44,37 +47,44 @@ def init_logger():
     return root_logger
 
 
+logger = init_logger()
+
+
+class SnapshotEntry(NamedTuple):
+    name: str
+    type: str
+    stable_source: str
+
+
 class ThermalMonitor:
 
-    def __init__(self, name):
+    def __init__(self, name: str):
         self._name = name
-        self.root_node = Path(SYS_THERMAL_PATH).joinpath(self._name)
+        self.root_node = SYS_THERMAL_PATH.joinpath(self._name)
         self.type_node = self.root_node.joinpath("type")
         self.temp_node = self.root_node.joinpath("temp")
         self.mode_node = self.root_node.joinpath("mode")
         self.initial_temp = None
 
-    def _read_node(self, node):
+    def _read_node(self, node: Path):
         if node.exists():
             try:
                 return node.read_text().strip("\n")
-            except Exception as e:
-                enodata = getattr(e, "errno", None) == errno.ENODATA
-                if enodata and node == self.temp_node:
+            except OSError as e:
+                if e.errno == errno.ENODATA and node == self.temp_node:
                     raise SystemExit(
-                        "Error: The {}-{} temperature is not available "
+                        f"Error: The {self._name}-{self.type} "
+                        "temperature is not available "
                         "(ENODATA): the sensor's power domain is off. Check "
                         "that its driver is running; if the domain is "
                         "power-gated while idle, list the device that "
                         "powers it in TZ_KEEP_POWERED. A zone that can "
                         "never be powered can be skipped with "
-                        "TZ_ALLOW_NO_DATA.".format(self._name, self.type)
+                        "TZ_ALLOW_NO_DATA."
                     )
-                raise SystemExit(
-                    "Failed to read node: {}\n{}".format(str(node), e)
-                )
+                raise SystemExit(f"Failed to read node: {node!s}\n{e}")
         else:
-            raise FileNotFoundError("{} file not exists".format(str(node)))
+            raise FileNotFoundError(f"{node!s} file not exists")
 
     @property
     def name(self):
@@ -89,7 +99,11 @@ class ThermalMonitor:
         temp = self._read_node(self.temp_node)
         if not temp.isnumeric():
             raise ValueError("temperate value is not a number!")
-        return temp
+        # safe to cast to int here,
+        # since .isnumeric rejects all non-numerical chars
+        # which means all chars in temp must be 0,1,...9
+        # then it must be an int
+        return int(temp)
 
     @property
     def temperature_available(self):
@@ -110,12 +124,12 @@ class ThermalMonitor:
     def mode(self):
         return self._read_node(self.mode_node)
 
-    def _read_optional_node(self, node):
+    def _read_optional_node(self, node: Path):
         if node.exists():
             return self._read_node(node)
         return ""
 
-    def _resolve_optional_node_path(self, node):
+    def _resolve_optional_node_path(self, node: Path):
         if node.exists():
             return str(node.resolve(strict=False))
         return ""
@@ -143,7 +157,7 @@ class ThermalMonitor:
         )
 
     @property
-    def cdev_types(self):
+    def cdev_types(self) -> "Sequence[str]":
         """Sorted tuple of cooling device types bound to this zone.
 
         Cooling devices are discovered via cdev* symlinks.
@@ -155,7 +169,7 @@ class ThermalMonitor:
         appears or disappears with its driver), so they are not part of
         stable_source.
         """
-        types = []
+        types: "list[str]" = []
         for entry in sorted(self.root_node.glob("cdev[0-9]*")):
             # Only match cdevN, not cdevN_trip_point and similar files.
             if not entry.name[4:].isdigit():
@@ -166,7 +180,7 @@ class ThermalMonitor:
         return tuple(sorted(types))
 
     @property
-    def stable_source(self):
+    def stable_source(self) -> str:
         return (
             self.of_node_path
             or self.firmware_node_path
@@ -176,45 +190,73 @@ class ThermalMonitor:
 
     @property
     def stable_id(self):
-        stable_data = "{}|{}".format(self.type, self.stable_source)
+        stable_data = f"{self.type}|{self.stable_source}"
         return hashlib.sha1(stable_data.encode()).hexdigest()[:12]
 
 
-def _load_snapshot(snapshot_path):
-    entries = {}
-    for line in Path(snapshot_path).read_text().splitlines():
+def list_thermal_zones() -> "list[ThermalMonitor]":
+    """List of all thermal zones sorted by the basename"""
+    zones = sorted(SYS_THERMAL_PATH.glob("thermal_zone*"))
+    return [ThermalMonitor(zone.name) for zone in zones]
+
+
+def group_thermal_zones() -> "defaultdict[str, list[ThermalMonitor]]":
+    """Group thermal zones by their stable_id
+
+    This is added specifically to handle intel NVL, see issue 3167 on github
+    Basically 2 cpu dies both expose x86_pkg_temp
+    with no way to tell them apart
+
+    So we just treat them as one single unit here
+    A group passes the test if all nodes in the same group passes
+    """
+    groups: "defaultdict[str, list[ThermalMonitor]]" = defaultdict(list)
+    for node in list_thermal_zones():
+        groups[node.stable_id].append(node)
+    return groups
+
+
+def _load_snapshot(snapshot_path: Path) -> "dict[str, SnapshotEntry]":
+    """Load a temperature snapshot
+
+    :param snapshot_path: where the snapshots are
+    :return: key is stable_id, value is the snapshot object
+    """
+    entries: "dict[str, SnapshotEntry]" = {}
+    for line in snapshot_path.read_text().splitlines():
         if not line:
             continue
         stable_id, name, zone_type, stable_source = line.split("\t", 3)
-        entries[stable_id] = {
-            "name": name,
-            "type": zone_type,
-            "stable_source": stable_source,
-        }
+        entries[stable_id] = SnapshotEntry(name, zone_type, stable_source)
     return entries
 
 
 def _reconcile_legacy_id_upgrades(
-    before_entries, after_entries, missing_ids, new_ids
+    before_entries: "dict[str, SnapshotEntry]",
+    after_entries: "dict[str, SnapshotEntry]",
+    missing_ids: "Sequence[str]",
+    new_ids: "Sequence[str]",
 ):
     """Best-effort mapping for stable_id algorithm upgrades.
 
     This is intended for snapshots produced before/after stable_id strategy
     changes where the thermal zone identity did not actually change.
     """
-    after_by_name_type = {}
+    after_by_name_type: "defaultdict[tuple[str, str], list[str]]" = (
+        defaultdict(list)
+    )
     for stable_id in new_ids:
         entry = after_entries[stable_id]
-        key = (entry["name"], entry["type"])
-        after_by_name_type.setdefault(key, []).append(stable_id)
+        key = (entry.name, entry.type)
+        after_by_name_type[key].append(stable_id)
 
-    upgraded = []
-    missing_remaining = []
+    upgraded: "list[tuple[str, str, SnapshotEntry, SnapshotEntry]]" = []
+    missing_remaining: "list[str]" = []
     new_remaining = set(new_ids)
 
     for stable_id in missing_ids:
         before = before_entries[stable_id]
-        key = (before["name"], before["type"])
+        key = (before.name, before.type)
         matches = after_by_name_type.get(key, [])
         if len(matches) != 1:
             missing_remaining.append(stable_id)
@@ -233,24 +275,23 @@ def _reconcile_legacy_id_upgrades(
     return upgraded, sorted(missing_remaining), sorted(new_remaining)
 
 
-def resolve_thermal_zone_name(stable_id, zone_type=None):
-    for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
-        node = ThermalMonitor(thermal.name)
-        if node.stable_id != stable_id:
-            continue
-        if zone_type is not None and node.type != zone_type:
-            continue
-        return node.name
-
-    return None
-
-
-def check_temperature(current, initial):
-    logging.info("Initial value: %s, current value: %s", initial, current)
-    return int(current) != 0 and current != initial
+def resolve_thermal_zone_names(
+    stable_id: str, zone_type: "str | None" = None
+) -> "list[str]":
+    nodes = group_thermal_zones()[stable_id]
+    return [
+        node.name
+        for node in nodes
+        if zone_type is None or node.type == zone_type
+    ]
 
 
-def _zone_type_listed(env_name, zone_type):
+def check_temperature(current: int, initial: int):
+    logger.info("Initial value: %s, current value: %s", initial, current)
+    return current != 0 and current != initial
+
+
+def _zone_type_listed(env_name: str, zone_type: str):
     """True when env_name is "all" or a |-separated list containing type."""
     value = os.getenv(env_name, "").strip()
     if not value:
@@ -263,14 +304,14 @@ def _zone_type_listed(env_name, zone_type):
     return zone_type in listed_types
 
 
-def ignore_temp_check_enabled(zone_type):
+def ignore_temp_check_enabled(zone_type: str):
     return _zone_type_listed("TZ_IGNORE_TEMP_CHECK", zone_type)
 
 
 KEEP_POWERED_TIMEOUT = 20
 
 
-def _keep_powered_devices(zone_type):
+def _keep_powered_devices(zone_type: str) -> "list[str]":
     """Devices listed for zone_type in TZ_KEEP_POWERED.
 
     Format: "<type>:<dev>[,<dev>]|<type>:<dev>...", device paths may
@@ -283,7 +324,18 @@ def _keep_powered_devices(zone_type):
     return []
 
 
-def _write_power_control(control, value):
+def _no_data_allowed(zone_type: str) -> bool:
+    """True when a zone of zone_type may be skipped for having no data.
+
+    Zones in TZ_KEEP_POWERED are powered for the test, so no data while
+    idle does not make them skippable.
+    """
+    return _zone_type_listed(
+        "TZ_ALLOW_NO_DATA", zone_type
+    ) and not _keep_powered_devices(zone_type)
+
+
+def _write_power_control(control: Path, value: str):
     """Write power/control in a child process.
 
     Setting "on" runs the driver's runtime resume; if that hangs, the
@@ -301,24 +353,24 @@ def _write_power_control(control, value):
         rc = proc.wait(timeout=KEEP_POWERED_TIMEOUT)
     except subprocess.TimeoutExpired:
         raise SystemExit(
-            "Error: {} did not respond within {} s after writing {} "
-            "(driver runtime resume failed?)".format(
-                control, KEEP_POWERED_TIMEOUT, value
-            )
+            f"Error: {control} did not respond within "
+            + f"{KEEP_POWERED_TIMEOUT} s after writing {value} "
+            + "(driver runtime resume failed?)"
         )
     if rc != 0:
+        # make type checker happy, stderr=subprocess.PIPE guarantees non-null
+        assert proc.stderr
         raise SystemExit(
-            "Error: failed to set {} to {}: {}".format(
-                control, value, proc.stderr.read().decode().strip()
-            )
+            f"Error: failed to set {control} to {value}: "
+            + proc.stderr.read().decode().strip()
         )
 
 
-def _restore_power(restore):
+def _restore_power(restore: "list[tuple[Path, str]]"):
     """Restore every device; collect the errors instead of stopping."""
-    errors = []
+    errors: "list[str]" = []
     for control, original in reversed(restore):
-        logging.info("# Restore %s to %s", control, original)
+        logger.info("# Restore %s to %s", control, original)
         try:
             _write_power_control(control, original)
         except SystemExit as e:
@@ -327,7 +379,7 @@ def _restore_power(restore):
 
 
 @contextmanager
-def keep_powered(zone_type):
+def keep_powered(zone_type: str):
     """Keep the TZ_KEEP_POWERED devices of zone_type powered on.
 
     A device whose power/control is already "on" is left untouched;
@@ -335,20 +387,20 @@ def keep_powered(zone_type):
     afterwards, also when the test or the power-on itself fails. A
     restore error fails the test, but never hides an earlier error.
     """
-    restore = []
+    restore: "list[tuple[Path, str]]" = []
     try:
         for device in _keep_powered_devices(zone_type):
             control = Path(device, "power", "control")
             if not control.exists():
                 raise SystemExit(
-                    "Error: TZ_KEEP_POWERED device {} has no "
-                    "power/control".format(device)
+                    f"Error: TZ_KEEP_POWERED device {device} has no "
+                    "power/control"
                 )
             original = control.read_text().strip()
             if original == "on":
-                logging.info("# %s is already powered on", device)
+                logger.info("# %s is already powered on", device)
                 continue
-            logging.info("# Power on %s (was %s)", device, original)
+            logger.info("# Power on %s (was %s)", device, original)
             # queued before the write: a failed driver resume can still
             # leave power/control set to "on"
             restore.append((control, original))
@@ -356,28 +408,30 @@ def keep_powered(zone_type):
         yield
     except BaseException:
         for error in _restore_power(restore):
-            logging.error(error)
+            logger.error(error)
         raise
     errors = _restore_power(restore)
     if errors:
         raise SystemExit("\n".join(errors))
 
 
-def check_temperature_readable(target_name, thermal_op):
+def check_temperature_readable(target_name: str, thermal_op: ThermalMonitor):
     current_value = thermal_op.temperature
-    logging.info(
+    logger.info(
         "# TZ_IGNORE_TEMP_CHECK matches %s, readable temperature is %s",
         thermal_op.type,
         current_value,
     )
-    logging.info(
+    logger.info(
         "# Temperature readability check for %s (%s) thermal passed",
         target_name,
         thermal_op.type,
     )
 
 
-def monitor_temperature_change(target_name, thermal_op, duration, cmd):
+def monitor_temperature_change(
+    target_name: str, thermal_op: ThermalMonitor, duration: int, cmd: str
+):
     initial_value = thermal_op.temperature
 
     result = False
@@ -387,13 +441,13 @@ def monitor_temperature_change(target_name, thermal_op, duration, cmd):
     except Exception:
         # Bypass any error while issue command through Popen
         # Due to the command here is trying to increase system loading
-        pass
+        logger.exception(f"{cmd} failed")
 
     for _ in range(duration):
         cur_temp = thermal_op.temperature
         result = check_temperature(cur_temp, initial_value)
         if result:
-            logging.info(
+            logger.info(
                 "# The temperature of %s (%s) thermal has been altered",
                 target_name,
                 thermal_op.type,
@@ -405,7 +459,7 @@ def monitor_temperature_change(target_name, thermal_op, duration, cmd):
         proc.kill()
 
     if result is False:
-        logging.error(
+        logger.error(
             "# The temperature of the %s (%s) thermal remains "
             "consistently at %s",
             target_name,
@@ -415,39 +469,92 @@ def monitor_temperature_change(target_name, thermal_op, duration, cmd):
         raise SystemExit(1)
 
 
-def thermal_monitor_test(args):
-    target_name = args.name
-    if target_name is None and args.stable_id is not None:
-        target_name = resolve_thermal_zone_name(
+def _drop_allowed_no_data_zones(zone_names: "list[str]") -> "list[str]":
+    """Leave out zones that allowed to have no data
+
+    If no zone is left, all zones are kept so the test fails on the missing
+    data instead of passing without testing anything.
+    """
+    if not os.getenv("TZ_ALLOW_NO_DATA", "").strip():
+        return zone_names
+    zones_kept: "list[str]" = []
+    for name in zone_names:
+        node = ThermalMonitor(name)
+        if _no_data_allowed(node.type) and not node.temperature_available:
+            logger.info(
+                "# Skip %s (%s): no data, allowed by TZ_ALLOW_NO_DATA",
+                name,
+                node.type,
+            )
+            continue
+        zones_kept.append(name)
+    return zones_kept or zone_names
+
+
+def thermal_monitor_test(args: argparse.Namespace):
+    if args.name is not None:
+        names = [args.name]
+    else:
+        names = resolve_thermal_zone_names(
             args.stable_id, zone_type=args.zone_type
         )
-        if target_name is None:
+        if not names:
             raise SystemExit(
                 "Error: Unable to resolve thermal zone for "
-                "stable_id={}".format(args.stable_id)
+                f"stable_id={args.stable_id}"
+            )
+        # a zone that vanished since discovery (e.g. after resume) must
+        # not let the group pass on the zones that are left
+        if args.zone_count is not None and len(names) != args.zone_count:
+            raise SystemExit(
+                f"Error: expected {args.zone_count} zones for "
+                f"stable_id={args.stable_id}, found {len(names)}: "
+                f"{' '.join(names)}"
             )
 
     if args.extra_commands == "stress-ng":
         cmd = (
-            "stress-ng --cpu 0 --io 4 --vm 2 " "--vm-bytes 128M --timeout {}s"
-        ).format(args.duration)
+            "stress-ng --cpu 0 --io 4 --vm 2 --vm-bytes 128M "
+            + f"--timeout {args.duration}s"
+        )
     else:
         cmd = args.extra_commands
 
+    names = _drop_allowed_no_data_zones(names)
+    if len(names) == 1:
+        monitor_zone(names[0], args.duration, cmd)
+        return
+
+    # zones that cannot be told apart are one unit: every one must pass
+    failed: "list[str]" = []
+    for name in names:
+        try:
+            monitor_zone(name, args.duration, cmd)
+        except SystemExit as e:
+            if isinstance(e.code, str):
+                logger.error(e.code)
+            failed.append(name)
+    if failed:
+        raise SystemExit(
+            f"Error: {len(failed)} of {len(names)} zones of "
+            f"stable_id={args.stable_id} failed: {' '.join(failed)}"
+        )
+
+
+def monitor_zone(target_name: str, duration: int, cmd: str):
     thermal_op = ThermalMonitor(target_name)
     zone_type = thermal_op.type
     ignore_temp_check = ignore_temp_check_enabled(zone_type)
-    logging.info(
+    logger.info(
         "# Monitor the temperature of %s (%s) thermal around %s seconds",
         target_name,
         thermal_op.type,
-        args.duration,
+        duration,
     )
     if thermal_op.mode == "disabled":
         raise SystemExit(
-            "Error: The {}-{} thermal is disabled".format(
-                thermal_op.name, thermal_op.type
-            )
+            f"Error: The {thermal_op.name}-{thermal_op.type} "
+            + "thermal is disabled"
         )
 
     with keep_powered(zone_type):
@@ -458,70 +565,63 @@ def thermal_monitor_test(args):
         monitor_temperature_change(
             target_name,
             thermal_op,
-            args.duration,
+            duration,
             cmd,
         )
 
 
-def dump_thermal_zones(args):
-
-    for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
-        node = ThermalMonitor(thermal.name)
-        stable_id = node.stable_id
-        available = node.temperature_available
-        # TZ_SKIP always skips; zones in TZ_KEEP_POWERED are powered for
-        # the test, so no data while idle does not make them skippable
-        skip = _zone_type_listed("TZ_SKIP", node.type) or (
-            not available
-            and _zone_type_listed("TZ_ALLOW_NO_DATA", node.type)
-            and not _keep_powered_devices(node.type)
+def dump_thermal_zones(args: argparse.Namespace):
+    for stable_id, nodes in group_thermal_zones().items():
+        first = nodes[0]  # first member of the group
+        node_available = [node.temperature_available for node in nodes]
+        available = all(node_available)
+        # TZ_SKIP always skips; TZ_ALLOW_NO_DATA only skips a group when
+        # none of its zones has data, readable zones are still tested
+        skip = _zone_type_listed("TZ_SKIP", first.type) or (
+            not any(node_available) and _no_data_allowed(first.type)
         )
-        # testable_stable_id lets a job gate on its own zone with a single
-        # comparison; plainbox evaluates each comparison of a requires
-        # expression against any record, not against the same record.
+
+        # these are used in the resource job
+        print(f"type: {first.type}")
+        print(f"stable_id: {stable_id}")
+        print(f'testable_stable_id: {"none" if skip else stable_id}')
+        print(f"zone_count: {len(nodes)}")
+
+        # WARNING: fields with .join probably shouldn't be interpolated in
+        # a templated job
+        # - they were here before the migration to group-based stable id
+        # - assume info only
+        print(f'name: {" ".join(node.name for node in nodes)}')
+        print(f'mode: {" ".join(node.mode for node in nodes)}')
+        print(f'sysfs_path: {" ".join(node.sysfs_path for node in nodes)}')
+        print(f"device_path: {first.device_path}")
+        print(f"of_node_path: {first.of_node_path}")
+        print(f"firmware_node_path: {first.firmware_node_path}")
         print(
-            (
-                "name: {}\nmode: {}\ntype: {}\nstable_id: {}\n"
-                "sysfs_path: {}\ndevice_path: {}\nof_node_path: {}\n"
-                "firmware_node_path: {}\ncdev_types: {}\n"
-                "temp_available: {}\ntestable_stable_id: {}\n"
-            ).format(
-                node.name,
-                node.mode,
-                node.type,
-                stable_id,
-                node.sysfs_path,
-                node.device_path,
-                node.of_node_path,
-                node.firmware_node_path,
-                "|".join(node.cdev_types),
-                available,
-                "none" if skip else stable_id,
-            )
+            "cdev_types:",
+            " ".join("|".join(node.cdev_types) for node in nodes),
         )
+        print(f"temp_available: {available}")
+        print()
 
 
-def snapshot_thermal_zones(args):
-    rows = []
-    for thermal in sorted(Path(SYS_THERMAL_PATH).glob("thermal_zone*")):
-        node = ThermalMonitor(thermal.name)
+def snapshot_thermal_zones(args: argparse.Namespace):
+    rows: "list[str]" = []
+    for stable_id, nodes in group_thermal_zones().items():
+        names = " ".join(node.name for node in nodes)
+        first = nodes[0]
         rows.append(
-            "{}\t{}\t{}\t{}".format(
-                node.stable_id,
-                node.name,
-                node.type,
-                node.stable_source,
-            )
+            f"{stable_id}\t{names}\t{first.type}\t{first.stable_source}"
         )
 
     snapshot = "\n".join(rows) + "\n"
     if args.output is None:
         print(snapshot, end="")
     else:
-        Path(args.output).write_text(snapshot)
+        args.output.write_text(snapshot)
 
 
-def compare_thermal_snapshots(args):
+def compare_thermal_snapshots(args: argparse.Namespace):
     before_entries = _load_snapshot(args.before)
     after_entries = _load_snapshot(args.after)
 
@@ -542,88 +642,66 @@ def compare_thermal_snapshots(args):
             )
         )
 
-    renumbered = []
-    identity_changed = []
+    renumbered: "list[tuple[str, SnapshotEntry, SnapshotEntry]]" = []
+    identity_changed: "list[tuple[str, SnapshotEntry, SnapshotEntry]]" = []
     for stable_id in common_ids:
         before = before_entries[stable_id]
         after = after_entries[stable_id]
-        if before["name"] != after["name"]:
+        if before.name != after.name:
             renumbered.append((stable_id, before, after))
         if (
-            before["type"] != after["type"]
-            or before["stable_source"] != after["stable_source"]
+            before.type != after.type
+            or before.stable_source != after.stable_source
         ):
             identity_changed.append((stable_id, before, after))
 
     print(
-        (
-            "summary: before={} after={} missing={} new={} "
-            "stable_id_upgraded={} identity_changed={} renumbered={}"
-        ).format(
-            len(before_ids),
-            len(after_ids),
-            len(missing_ids),
-            len(new_ids),
-            len(stable_id_upgraded),
-            len(identity_changed),
-            len(renumbered),
-        )
+        f"summary: before={len(before_ids)}",
+        f"after={len(after_ids)}",
+        f"missing={len(missing_ids)}",
+        f"new={len(new_ids)}",
+        f"stable_id_upgraded={len(stable_id_upgraded)}",
+        f"identity_changed={len(identity_changed)}",
+        f"renumbered={len(renumbered)}",
     )
 
     for old_id, new_id, before, after in stable_id_upgraded:
         print(
-            (
-                "stable_id_upgraded: type={} {} -> {} name={} "
-                "stable_source={} -> {}"
-            ).format(
-                before["type"],
-                old_id,
-                new_id,
-                before["name"],
-                before["stable_source"],
-                after["stable_source"],
-            )
+            "stable_id_upgraded:",
+            f"type={before.type}",
+            f"{old_id} -> {new_id}",
+            f"name={before.name}",
+            f"stable_source={before.stable_source} -> {after.stable_source}",
         )
 
     for stable_id, before, after in renumbered:
         print(
-            "renumbered: type={} stable_id={} {} -> {}".format(
-                before["type"],
-                stable_id,
-                before["name"],
-                after["name"],
-            )
+            f"renumbered: type={before.type}",
+            f"stable_id={stable_id}",
+            f"{before.name} -> {after.name}",
         )
 
     for stable_id, before, after in identity_changed:
         print(
-            "identity_changed: stable_id={} {}|{} -> {}|{}".format(
-                stable_id,
-                before["type"],
-                before["stable_source"],
-                after["type"],
-                after["stable_source"],
-            )
+            f"identity_changed: stable_id={stable_id}",
+            f"{before.type}|{before.stable_source}",
+            "->",
+            f"{after.type}|{after.stable_source}",
         )
 
     for stable_id in missing_ids:
         before = before_entries[stable_id]
         print(
-            "missing_after: type={} stable_id={} name={}".format(
-                before["type"],
-                stable_id,
-                before["name"],
-            )
+            f"missing_after: type={before.type}",
+            f"stable_id={stable_id}",
+            f"name={before.name}",
         )
 
     for stable_id in new_ids:
         after = after_entries[stable_id]
         print(
-            "new_after: type={} stable_id={} name={}".format(
-                after["type"],
-                stable_id,
-                after["name"],
-            )
+            f"new_after: type={after.type}",
+            f"stable_id={stable_id} name={after.name}",
         )
 
     if args.fail_on_diff and (
@@ -662,6 +740,15 @@ def register_arguments():
         help="Use with --stable-id to further disambiguate zones",
     )
     monitor_parser.add_argument(
+        "--zone-count",
+        type=int,
+        default=None,
+        help=(
+            "Use with --stable-id: fail unless the group has exactly this "
+            "many zones (zone_count from the resource job)"
+        ),
+    )
+    monitor_parser.add_argument(
         "-d",
         "--duration",
         type=int,
@@ -686,15 +773,15 @@ def register_arguments():
     snapshot_parser.add_argument(
         "-o",
         "--output",
-        type=str,
+        type=Path,
         default=None,
         help="Write snapshot to a TSV file",
     )
     snapshot_parser.set_defaults(test_type=snapshot_thermal_zones)
 
     compare_parser = sub_parsers.add_parser("compare")
-    compare_parser.add_argument("--before", required=True, type=str)
-    compare_parser.add_argument("--after", required=True, type=str)
+    compare_parser.add_argument("--before", required=True, type=Path)
+    compare_parser.add_argument("--after", required=True, type=Path)
     compare_parser.add_argument(
         "--allow-legacy-id-upgrade",
         action="store_true",
@@ -716,7 +803,6 @@ def register_arguments():
 
 def main():
     args = register_arguments()
-    logger = init_logger()
     if args.debug:
         logger.setLevel(logging.DEBUG)
 

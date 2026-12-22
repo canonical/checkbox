@@ -59,8 +59,9 @@ estimated_duration: 5m
 environ:
     TZ_IGNORE_TEMP_CHECK
     TZ_KEEP_POWERED
+    TZ_ALLOW_NO_DATA
 requires:
     thermal_zones.testable_stable_id == "{{ stable_id }}"
 flags: also-after-suspend
 command:
-    thermal_sensor_test.py monitor --stable-id {{ stable_id }} --zone-type "{{ type }}"
+    thermal_sensor_test.py monitor --stable-id {{ stable_id }} --zone-type "{{ type }}" --zone-count {{ zone_count }}

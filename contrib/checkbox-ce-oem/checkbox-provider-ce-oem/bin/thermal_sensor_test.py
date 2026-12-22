@@ -581,7 +581,7 @@ def dump_thermal_zones(args: argparse.Namespace):
         print(
             (
                 "name: {}\nmode: {}\ntype: {}\nstable_id: {}\n"
-                "sysfs_path: {}\ndevice_path: {}\nof_node_path: {}\n"
+                "device_path: {}\nof_node_path: {}\n"
                 "firmware_node_path: {}\ncdev_types: {}\n"
                 "temp_available: {}\ntestable_stable_id: {}\n"
             ).format(
@@ -589,7 +589,6 @@ def dump_thermal_zones(args: argparse.Namespace):
                 " ".join(node.mode for node in nodes),
                 first.type,
                 stable_id,
-                " ".join(node.sysfs_path for node in nodes),
                 first.device_path,
                 first.of_node_path,
                 first.firmware_node_path,

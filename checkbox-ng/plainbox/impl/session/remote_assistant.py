@@ -529,6 +529,9 @@ class RemoteSessionAssistant:
     def rerun_job(self, job_id, result):
         # A requested rerun or rejected skip still needs an operator decision.
         result = result.get_builder(outcome=pod.UNSET).get_result()
+        if result.is_hollow:
+            # No command ran, but an empty result would be lost on resume.
+            result.execution_duration = 0.0
         self._sa.use_job_result(job_id, result)
         self.session_change_lock.acquire(blocking=False)
         self.session_change_lock.release()

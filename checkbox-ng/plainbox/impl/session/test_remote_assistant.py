@@ -35,23 +35,46 @@ from plainbox.impl.session.remote_assistant import (
     SessionMetaData,
 )
 from plainbox.impl.session.assistant import SessionAssistant
+from plainbox.impl.session.resume import SessionResumeHelper
+from plainbox.impl.session.state import SessionState
+from plainbox.impl.session.suspend import SessionSuspendHelper
+from plainbox.impl.testing_utils import make_job
 
 
 class RemoteAssistantTests(TestCase):
-    def test_rerun_job_keeps_verification_and_rejected_skip_pending(
-        self,
-    ) -> None:
-        for outcome, details in (
-            (IJobResult.OUTCOME_UNDECIDED, {"comments": "operator note"}),
-            (IJobResult.OUTCOME_MANUAL_SKIP, {}),
-        ):
-            with self.subTest(outcome=outcome):
-                rsa = mock.Mock(state=RemoteSessionStates.Interacting)
-                attempt = MemoryJobResult({"outcome": outcome, **details})
-                RemoteSessionAssistant.rerun_job(rsa, "job", attempt)
-                rsa._sa.use_job_result.assert_called_once_with(
-                    "job", MemoryJobResult(details)
-                )
+    def test_rejected_skip_stays_pending_after_resume(self) -> None:
+        job = make_job("verify", plugin="user-interact-verify", command="true")
+        session = SessionState([job])
+        session.update_desired_job_list([job])
+        previous = MemoryJobResult(
+            {"outcome": "skip", "comments": "first approved skip"}
+        )
+        session.update_job_result(job, previous)
+        session.job_state_map[job.id].result = MemoryJobResult({})
+
+        rsa = mock.Mock(state=RemoteSessionStates.Interacting)
+        RemoteSessionAssistant.rerun_job(
+            rsa, job.id, MemoryJobResult({"outcome": "skip"})
+        )
+        (job_id, pending), _ = rsa._sa.use_job_result.call_args
+        session.update_job_result(session.job_state_map[job_id].job, pending)
+        data = SessionSuspendHelper().suspend(session)
+        restored = SessionResumeHelper([job], None, None).resume(data)
+        state = restored.job_state_map[job.id]
+        self.assertIsNone(state.result.outcome)
+        self.assertEqual(state.result.execution_duration, 0.0)
+        self.assertEqual(state.result_history[0], previous)
+
+    def test_rerun_job_preserves_verification_details(self) -> None:
+        rsa = mock.Mock(state=RemoteSessionStates.Interacting)
+        details = {"comments": "operator note", "execution_duration": 1.5}
+        attempt = MemoryJobResult(
+            {"outcome": IJobResult.OUTCOME_UNDECIDED, **details}
+        )
+        RemoteSessionAssistant.rerun_job(rsa, "job", attempt)
+        rsa._sa.use_job_result.assert_called_once_with(
+            "job", MemoryJobResult(details)
+        )
 
     def test_get_session_id(self):
         rsa = mock.Mock()

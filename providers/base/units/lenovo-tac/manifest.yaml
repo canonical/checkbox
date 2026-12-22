@@ -1,4 +1,4 @@
 unit: manifest entry
 id: has_lenovo_tac
-_name: Lenovo Trusted AI Controller (TAC) secure element
+name: Lenovo Trusted AI Controller (TAC) secure element
 value-type: bool

@@ -12,7 +12,7 @@ method as the character device `/dev/tacN`: one `write()` sends a request of
 `<le32 DataSize><Data>`.
 
 The tests check that the kernel exposes the TAC, and run the full key
-lifecycle (provision, read back, clear) on each key handle. All test logic is
+lifecycle (generate, read back, clear) on each key handle. All test logic is
 in `bin/lenovo_tac.py`.
 
 ## Common setup
@@ -88,10 +88,10 @@ to the TAC. The job:
    valid for that base.
 2. Checks with `GET_ID` that the handle is empty. If it holds a key, the job
    fails and does not change the key.
-3. Sends `PROVISION` with a random password and ID until the TAC returns the
-   handle under test. `PROVISION` always takes handle `0x8000` and the EC
+3. Sends `GENERATE_KEY` with a random password and ID until the TAC returns the
+   handle under test. `GENERATE_KEY` always takes handle `0x8000` and the EC
    selects a free key, so the test cannot choose the handle directly; it
-   creates throw-away keys on the lower free handles first. `PROVISION`
+   creates throw-away keys on the lower free handles first. `GENERATE_KEY`
    never overwrites a key that is in use.
 4. Reads the key two times with `GET_KEY` and checks that it is not all zero
    and that it does not change, then checks the ID with `GET_ID`.
@@ -100,9 +100,9 @@ to the TAC. The job:
    sends `CLEAR_ALL`.
 
 The TAC locks `GET_KEY` until the next boot after 10 wrong passwords. The job
-sends `GET_KEY` only with the password that it provisioned.
+sends `GET_KEY` only with the password that it sent with `GENERATE_KEY`.
 
-When `PROVISION` fails, the job gives the status and its meaning from the
+When `GENERATE_KEY` fails, the job gives the status and its meaning from the
 spec: `0x80` no free key available, `0x81` other fail. For `0x81`, the
 message also says that the BIOS returns it when it sees the TAC as not
 ready.
@@ -142,18 +142,19 @@ that base, and the class keeps the values from the specification:
 
 | Base ID | Class    | Parent class   | Commands | Key lifecycle jobs |
 |---------|----------|----------------|----------|--------------------|
-| `1`     | `TacLA1` | `KeyStoreTac`  | `0xCA` provision, `0xCB` get key, `0xCC` get ID, `0xCD` clear key, `0xCE` clear all | yes |
+| `1`     | `TacLA1` | `KeyStoreTac`  | `0xCA` generate key, `0xCB` get key, `0xCC` get ID, `0xCD` clear key, `0xCE` clear all | yes |
 | `3`     | `TacLA3` | `ClearableTac` | `0x30` clear key, `0x31` clear all, `0x32` enable GenKey | no (`key_store: False`; no command reads a key back) |
 
 The LA3 commands and the LA1 clear all command are methods of the classes
 only. No job uses them.
 
 To add a new base, add one subclass in `bin/lenovo_tac.py`: of `KeyStoreTac`
-when the base has the key commands, of `ClearableTac` when it has only the
+when the base supports `GENERATE_KEY` (this gives it the key-lifecycle
+jobs, run by `KeyLifecycle`), of `ClearableTac` when it has only the
 clear commands, else of `Tac`. Set `BASE_ID`, `NAME` and
 `HANDLES` (required) and the
 values that are different from the parent class (command codes, lengths,
-`PROVISION_STATUS`). The subclass registers itself; the resource job,
+`GENERATE_KEY_STATUS`). The subclass registers itself; the resource job,
 the jobs and the test plans do not change. For example, a base that uses
 the LA1 commands with 16 key handles:
 

@@ -32,17 +32,17 @@ Code layout:
   values) as class attributes.
 - ClearableTac: a base with the clear commands (clear one key, clear
   all keys). LA3 has only these and Enable GenKey.
-- KeyStoreTac: a ClearableTac with the key commands (provision, read the
-  key, read the ID). Only these bases get the key lifecycle test.
-- KeyLifecycle: the destructive key test.
+- KeyStoreTac: a ClearableTac with the key commands (GENERATE_KEY, read
+  the key, read the ID). Only these bases get the key lifecycle test.
+- KeyLifecycle: the destructive key test. It runs on any KeyStoreTac.
 
 To add a new base, add a subclass of Tac, ClearableTac or KeyStoreTac
 (the one with the commands of the base) and set BASE_ID, NAME and the
 values of its spec.
 The subclass registers itself; no other code changes.
 
-PROVISION cannot select the handle: the EC selects a free key and
-returns its handle. To test one handle, KeyLifecycle provisions
+GENERATE_KEY cannot select the handle: the EC selects a free key and
+returns its handle. To test one handle, KeyLifecycle generates
 throw-away keys until the EC returns that handle, and then clears only
 the handles that it created. GET_KEY locks itself until the next boot
 after 10 wrong passwords, so the test never sends GET_KEY with a password
@@ -56,10 +56,10 @@ variable LENOVO_TAC_IGNORE_HANDLES, a list of "tacN:0x800X" (one node) or
 import argparse
 import contextlib
 import os
-import re
 import struct
 import sys
 from pathlib import Path
+from typing import ClassVar, NamedTuple
 
 IGNORE_ENV = "LENOVO_TAC_IGNORE_HANDLES"
 
@@ -68,31 +68,38 @@ class TacError(Exception):
     """A TAC check failed. main() reports it as "FAIL: <message>"."""
 
 
+class TacVersion(NamedTuple):
+    """The GET_VERSION response."""
+
+    base_id: int
+    spec_minor: int
+
+
 class TacNode:
     """One /dev/tacN character device (WMI method 99, GetDataByPackage)."""
 
-    DEV_DIR = Path("/dev")
-    GLOB = "tac[0-9]*"
-    MAX_REQUEST = 100
-    READ_SIZE = 4 + 4096
-    CMD_GET_VERSION = 0x5A
+    DEV_DIR: ClassVar[Path] = Path("/dev")
+    GLOB: ClassVar[str] = "tac[0-9]*"
+    MAX_REQUEST: ClassVar[int] = 100
+    READ_SIZE: ClassVar[int] = 4 + 4096
+    CMD_GET_VERSION: ClassVar[int] = 0x5A
 
-    def __init__(self, node):
+    def __init__(self, node: "str | Path") -> None:
         """node is a name such as "tac0" or an absolute path."""
-        self.path = self.DEV_DIR / node
+        self.path: Path = self.DEV_DIR / node
 
     @property
-    def name(self):
+    def name(self) -> str:
         return self.path.name
 
-    def __str__(self):
+    def __str__(self) -> str:
         return str(self.path)
 
     @classmethod
-    def find(cls):
+    def find(cls) -> "list[TacNode]":
         return [cls(path) for path in sorted(cls.DEV_DIR.glob(cls.GLOB))]
 
-    def transact(self, request):
+    def transact(self, request: bytes) -> bytes:
         """Send one request and return the Data[] of the response."""
         if not 1 <= len(request) <= self.MAX_REQUEST:
             raise ValueError(
@@ -101,13 +108,13 @@ class TacNode:
         # The ABI needs exactly one write() and one read() on one open file
         fd = os.open(self.path, os.O_RDWR)
         try:
-            os.write(fd, bytes(request))
+            _ = os.write(fd, request)
             raw = os.read(fd, self.READ_SIZE)
         finally:
             os.close(fd)
         if len(raw) < 4:
             raise TacError("short response ({} bytes)".format(len(raw)))
-        (size,) = struct.unpack_from("<I", raw)
+        size = int.from_bytes(raw[:4], "little")
         data = raw[4:]
         if size != len(data):
             raise TacError(
@@ -117,62 +124,70 @@ class TacNode:
             )
         return data
 
-    def read_version(self):
-        """Return (base ID, spec minor version) from GET_VERSION."""
+    def read_version(self) -> TacVersion:
+        """Return the base ID and spec minor version from GET_VERSION."""
         data = self.transact(bytes([self.CMD_GET_VERSION]))
-        print("GET_VERSION payload: {}".format(data.hex(" ")))
+        payload = " ".join("{:02x}".format(b) for b in data)
+        print("GET_VERSION payload: {}".format(payload))
         if len(data) != 4:
             raise TacError("version payload must be 4 bytes")
-        return struct.unpack("<HH", data)
+        return TacVersion(
+            int.from_bytes(data[:2], "little"),
+            int.from_bytes(data[2:], "little"),
+        )
 
 
 class Tac:
     """A TAC hardware base. Subclasses with a BASE_ID register themselves."""
 
-    BASE_ID = None
-    NAME = None
+    BASE_ID: ClassVar["int | None"] = None
+    NAME: ClassVar[str] = "unknown"
     # The key handles of the base. Each base with a BASE_ID must set it.
-    HANDLES = None
+    HANDLES: ClassVar[range]
 
-    _bases = {}
+    _bases: ClassVar["dict[int, type[Tac]]"] = {}
 
-    def __init_subclass__(cls, **kwargs):
+    def __init_subclass__(cls, **kwargs: object) -> None:
         super().__init_subclass__(**kwargs)
         if cls.BASE_ID is None:
             return
-        if cls.HANDLES is None:
+        if not hasattr(cls, "HANDLES"):
             raise TypeError("TAC base {} has no HANDLES".format(cls.BASE_ID))
         if cls.BASE_ID in Tac._bases:
             raise TypeError("TAC base {} is defined twice".format(cls.BASE_ID))
         Tac._bases[cls.BASE_ID] = cls
 
-    def __init__(self, node, spec):
-        self.node = node
-        self.spec = spec
+    def __init__(self, node: TacNode, spec: int) -> None:
+        self.node: TacNode = node
+        self.spec: int = spec
 
     @classmethod
-    def probe(cls, node):
+    def probe(cls, node: TacNode) -> "Tac":
         """Return the Tac subclass instance for the base of node."""
-        base_id, spec = node.read_version()
-        impl = cls._bases.get(base_id)
+        version = node.read_version()
+        impl = cls._bases.get(version.base_id)
         print(
             "TAC hardware base: {} ({}), interface spec 1.{}".format(
-                base_id, impl.NAME if impl else "unknown", spec
+                version.base_id,
+                impl.NAME if impl else "unknown",
+                version.spec_minor,
             )
         )
         if impl is None:
-            raise TacError("unknown TAC hardware base {}".format(base_id))
-        return impl(node, spec)
+            raise TacError(
+                "unknown TAC hardware base {}".format(version.base_id)
+            )
+        return impl(node, version.spec_minor)
 
     @classmethod
-    def known_handles(cls):
+    def known_handles(cls) -> "set[int]":
         """Return the key handles of all the registered bases."""
-        handles = set()
+        handles: "set[int]" = set()
         for impl in cls._bases.values():
             handles.update(impl.HANDLES)
         return handles
 
-    def check_handle(self, handle):
+    def check_handle(self, handle: int) -> None:
         if handle not in self.HANDLES:
             raise TacError(
                 "handle 0x{:04x} is not valid for {}, use {}".format(
@@ -184,80 +199,89 @@ class Tac:
 class ClearableTac(Tac):
     """A base with the clear commands. Subclasses set the values below."""
 
-    CMD_CLEAR_KEY = None
-    CMD_CLEAR_ALL = None
-    STATUS_OK = 0x00
+    CMD_CLEAR_KEY: ClassVar[int]
+    CMD_CLEAR_ALL: ClassVar[int]
+    STATUS_OK: ClassVar[int] = 0x00
 
-    def _send(self, cmd, handle=None, extra=b""):
+    def _send(
+        self, cmd: int, handle: "int | None" = None, extra: bytes = b""
+    ) -> bytes:
         request = bytes([cmd])
         if handle is not None:
             request += struct.pack("<H", handle)
         return self.node.transact(request + extra)
 
-    def _ok(self, data):
+    def _ok(self, data: bytes) -> bool:
         return bool(data) and data[0] == self.STATUS_OK
 
-    def clear_key(self, handle):
+    def clear_key(self, handle: int) -> bool:
         """Clear one key handle. Return True on success."""
         self.check_handle(handle)
         return self._ok(self._send(self.CMD_CLEAR_KEY, handle))
 
-    def clear_all(self):
+    def clear_all(self) -> bool:
         """Clear all the key handles (destructive). Return True on success."""
         return self._ok(self._send(self.CMD_CLEAR_ALL))
 
 
 class KeyStoreTac(ClearableTac):
-    """A base with the key commands. Subclasses set the values below."""
+    """
+    A base with the key commands, GENERATE_KEY first of all.
 
-    CMD_PROVISION = None
-    CMD_GET_KEY = None
-    CMD_GET_ID = None
-    PROVISION_HANDLE = None
-    PASSWORD_LEN = None
-    ID_LEN = None
-    KEY_LEN = None
-    # The PROVISION status codes of the spec: {code: meaning}
-    PROVISION_STATUS = {}
+    Every base that supports GENERATE_KEY must subclass this class and set
+    the values below; KeyLifecycle then tests it.
+    """
 
-    def _payload(self, data, length):
+    CMD_GENERATE_KEY: ClassVar[int]
+    CMD_GET_KEY: ClassVar[int]
+    CMD_GET_ID: ClassVar[int]
+    GENERATE_KEY_HANDLE: ClassVar[int]
+    PASSWORD_LEN: ClassVar[int]
+    ID_LEN: ClassVar[int]
+    KEY_LEN: ClassVar[int]
+    # The GENERATE_KEY status codes of the spec: {code: meaning}
+    GENERATE_KEY_STATUS: ClassVar["dict[int, str]"] = {}
+
+    def _payload(self, data: bytes, length: int) -> "bytes | None":
         """Return Data[1..length] on success, else None."""
         if data and data[0] == self.STATUS_OK and len(data) > length:
             return data[1:][:length]
         return None
 
-    def get_id(self, handle):
+    def get_id(self, handle: int) -> "bytes | None":
         """Return the ID stored in a handle, or None if it is empty."""
         self.check_handle(handle)
         return self._payload(self._send(self.CMD_GET_ID, handle), self.ID_LEN)
 
-    def get_key(self, handle, password):
+    def get_key(self, handle: int, password: bytes) -> "bytes | None":
         self.check_handle(handle)
         data = self._send(self.CMD_GET_KEY, handle, password)
         return self._payload(data, self.KEY_LEN)
 
-    def provision(self, password, ident):
+    def generate_key(self, password: bytes, ident: bytes) -> int:
         """Store a new key and return the handle that the EC selected."""
         data = self._send(
-            self.CMD_PROVISION, self.PROVISION_HANDLE, password + ident
+            self.CMD_GENERATE_KEY, self.GENERATE_KEY_HANDLE, password + ident
         )
         if not data:
-            raise TacError("empty PROVISION response")
+            raise TacError("empty GENERATE_KEY response")
         status = data[0]
         if status != self.STATUS_OK:
             raise TacError(
-                "PROVISION failed, status 0x{:02x} ({})".format(
+                "GENERATE_KEY failed, status 0x{:02x} ({})".format(
                     status,
-                    self.PROVISION_STATUS.get(status, "not in the spec"),
+                    self.GENERATE_KEY_STATUS.get(status, "not in the spec"),
                 )
             )
         if len(data) < 3:
             raise TacError(
-                "short PROVISION response ({} bytes)".format(len(data))
+                "short GENERATE_KEY response ({} bytes)".format(len(data))
             )
-        (handle,) = struct.unpack_from("<H", data, 1)
+        handle = int.from_bytes(data[1:3], "little")
         if handle not in self.HANDLES:
-            raise TacError("PROVISION returned handle 0x{:04x}".format(handle))
+            raise TacError(
+                "GENERATE_KEY returned handle 0x{:04x}".format(handle)
+            )
         return handle
 
 
@@ -268,16 +292,16 @@ class TacLA1(KeyStoreTac):
     NAME = "LA1"
     # 0x8000-0x8007, both ends included
     HANDLES = range(0x8000, 0x8007 + 1)
-    CMD_PROVISION = 0xCA
+    CMD_GENERATE_KEY = 0xCA
     CMD_GET_KEY = 0xCB
     CMD_GET_ID = 0xCC
     CMD_CLEAR_KEY = 0xCD
     CMD_CLEAR_ALL = 0xCE
-    PROVISION_HANDLE = 0x8000
+    GENERATE_KEY_HANDLE = 0x8000
     PASSWORD_LEN = 32
     ID_LEN = 16
     KEY_LEN = 32
-    PROVISION_STATUS = {
+    GENERATE_KEY_STATUS = {
         0x00: "success",
         0x80: "no free key available",
         # The spec says only "other fail". The BIOS also returns 0x81 when
@@ -296,14 +320,14 @@ class TacLA3(ClearableTac):
     HANDLES = range(0x8000, 0x8007 + 1)
     CMD_CLEAR_KEY = 0x30
     CMD_CLEAR_ALL = 0x31
-    CMD_ENABLE_GENKEY = 0x32
+    CMD_ENABLE_GENKEY: ClassVar[int] = 0x32
 
-    def enable_genkey(self):
+    def enable_genkey(self) -> bool:
         """Send Enable GenKey. Return True on success."""
         return self._ok(self._send(self.CMD_ENABLE_GENKEY))
 
 
-def key_store(node):
+def key_store(node: TacNode) -> KeyStoreTac:
     tac = Tac.probe(node)
     if not isinstance(tac, KeyStoreTac):
         raise TacError(
@@ -314,15 +338,47 @@ def key_store(node):
 
 
 class KeyLifecycle:
-    """Provision, read back and clear one key handle (destructive)."""
+    """
+    Generate, read back and clear one key handle (destructive).
 
-    def __init__(self, tac, handle):
+    This is the test of the key store of a TAC: it checks that a key made
+    with GENERATE_KEY can be read back with GET_KEY and GET_ID and is
+    removed by CLEAR_KEY. It uses only the KeyStoreTac interface
+    (generate_key, get_key, get_id, clear_key, HANDLES and the lengths),
+    so it does not depend on one hardware base.
+
+    A hardware base (LAx) that supports GENERATE_KEY must subclass
+    KeyStoreTac and set the command codes and lengths of its spec. Then:
+
+    - the resource job gives its handles "key_store: True",
+    - a key-lifecycle job is generated for each of its handles,
+    - each job runs this class on that base.
+
+    No change in this class is needed for a new base. A base without
+    GENERATE_KEY (such as LA3) subclasses Tac or ClearableTac and gets no
+    key-lifecycle job.
+
+    Steps of run():
+
+    1. Fail if the handle already holds a key (it may be a production
+       key; it is never changed).
+    2. Send GENERATE_KEY with a random password and ID until the EC
+       returns the handle under test. The EC selects the handle, so
+       throw-away keys are made on the free handles before it.
+    3. Read the key twice with GET_KEY (with the right password only, so
+       the 10-wrong-passwords lock is never hit) and check that it is
+       not all zero and is stable, and that GET_ID returns the ID sent.
+    4. Always clear every handle that this test created, and check that
+       they are empty afterwards.
+    """
+
+    def __init__(self, tac: KeyStoreTac, handle: int) -> None:
         tac.check_handle(handle)
-        self.tac = tac
-        self.handle = handle
-        self.created = []
+        self.tac: KeyStoreTac = tac
+        self.handle: int = handle
+        self.created: "list[int]" = []
 
-    def run(self):
+    def run(self) -> None:
         tac, handle = self.tac, self.handle
         if tac.get_id(handle) is not None:
             raise TacError(
@@ -332,7 +388,7 @@ class KeyLifecycle:
                 )
             )
         try:
-            self._provision_target()
+            self._generate_target()
         finally:
             failed = [h for h in self.created if not tac.clear_key(h)]
         if failed:
@@ -350,47 +406,47 @@ class KeyLifecycle:
             )
         )
 
-    def _provision_target(self):
+    def _generate_target(self) -> None:
         tac = self.tac
-        for _ in tac.HANDLES:
+        # Ends: generate_key() returns only HANDLES, and a repeat raises
+        while True:
             password = os.urandom(tac.PASSWORD_LEN)
             ident = os.urandom(tac.ID_LEN)
-            got = tac.provision(password, ident)
-            print("Provisioned key, handle 0x{:04x}".format(got))
+            got = tac.generate_key(password, ident)
+            print("Generated key, handle 0x{:04x}".format(got))
             if got in self.created:
                 raise TacError("handle 0x{:04x} returned twice".format(got))
             self.created.append(got)
             if got == self.handle:
                 self._verify(password, ident)
                 return
-        raise TacError(
-            "the EC never returned handle 0x{:04x}".format(self.handle)
-        )
 
-    def _verify(self, password, ident):
+    def _verify(self, password: bytes, ident: bytes) -> None:
         tac, handle = self.tac, self.handle
         key = tac.get_key(handle, password)
         if key is None:
-            raise TacError("GET_KEY failed after provisioning")
+            raise TacError("GET_KEY failed after GENERATE_KEY")
         if key == bytes(len(key)):
             raise TacError("GET_KEY returned an all-zero key")
         if tac.get_key(handle, password) != key:
             raise TacError("GET_KEY is not stable across reads")
         print("GET_KEY returned a stable {}-byte key".format(len(key)))
         if tac.get_id(handle) != ident:
-            raise TacError("GET_ID does not match provisioned ID")
-        print("GET_ID matches the provisioned ID")
+            raise TacError(
+                "GET_ID does not match the ID sent with GENERATE_KEY"
+            )
+        print("GET_ID matches the ID sent with GENERATE_KEY")
 
 
-def _range(handles):
+def _range(handles: range) -> str:
     return "0x{:04x}-0x{:04x}".format(handles[0], handles[-1])
 
 
-def _hex(handles):
+def _hex(handles: "list[int]") -> str:
     return ", ".join("0x{:04x}".format(h) for h in handles)
 
 
-def check_interface():
+def check_interface() -> None:
     nodes = TacNode.find()
     if not nodes:
         raise TacError(
@@ -402,7 +458,7 @@ def check_interface():
     print("PASS: TAC interface is available")
 
 
-def show_id(node, handle):
+def show_id(node: TacNode, handle: int) -> None:
     ident = key_store(node).get_id(handle)
     if ident is None:
         print("Handle 0x{:04x}: empty".format(handle))
@@ -410,30 +466,38 @@ def show_id(node, handle):
         print("Handle 0x{:04x}: ID {}".format(handle, ident.hex()))
 
 
-def lifecycle(node, handle):
+def lifecycle(node: TacNode, handle: int) -> None:
     KeyLifecycle(key_store(node), handle).run()
 
 
-def parse_ignore(text, handles):
-    """Return a set of (node or None, handle) from the ignore list."""
-    ignored = set()
-    for token in re.split(r"[\s,]+", text.strip()):
-        if not token:
-            continue
+def _is_node_name(name: str) -> bool:
+    """True for "tac0", "tac12", ..."""
+    return name.startswith("tac") and name[3:].isdigit()
+
+
+def parse_ignore(
+    text: str, handles: "set[int] | range"
+) -> "set[tuple[str | None, int]]":
+    """Return a set of (node or None, handle) from the ignore list.
+
+    text is for example "tac0:0x8000, 0x8007".
+    """
+    ignored: "set[tuple[str | None, int]]" = set()
+    for token in text.replace(",", " ").split():
         node, _, handle = token.rpartition(":")
-        if node and not re.fullmatch(r"tac\d+", node):
+        if node and not _is_node_name(node):
             raise TacError("bad node in {}: '{}'".format(IGNORE_ENV, token))
         try:
             value = int(handle, 16)
         except ValueError:
             value = None
-        if value not in handles:
+        if value is None or value not in handles:
             raise TacError("bad handle in {}: '{}'".format(IGNORE_ENV, token))
         ignored.add((node or None, value))
     return ignored
 
 
-def probe_quietly(node):
+def probe_quietly(node: TacNode) -> "Tac | None":
     """Return the Tac of node, or None when it does not answer."""
     try:
         with contextlib.redirect_stdout(sys.stderr):
@@ -443,7 +507,7 @@ def probe_quietly(node):
         return None
 
 
-def resource():
+def resource() -> None:
     """Print one record per TAC node and key handle."""
     ignored = parse_ignore(os.environ.get(IGNORE_ENV, ""), Tac.known_handles())
     for node in TacNode.find():
@@ -451,7 +515,9 @@ def resource():
         key_store = isinstance(tac, KeyStoreTac)
         # A TAC that does not answer is listed with the handles of all
         # known bases; key_store is False, so no key-lifecycle job is made
-        handles = tac.HANDLES if tac else sorted(Tac.known_handles())
+        handles: "range | list[int]" = (
+            tac.HANDLES if tac else sorted(Tac.known_handles())
+        )
         for handle in handles:
             if (None, handle) in ignored or (node.name, handle) in ignored:
                 print(
@@ -466,7 +532,7 @@ def resource():
             print()
 
 
-def parse_handle(value):
+def parse_handle(value: str) -> int:
     try:
         handle = int(value, 0)
     except ValueError:
@@ -476,37 +542,42 @@ def parse_handle(value):
     return handle
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[1])
+def main(argv: "list[str] | None" = None) -> None:
+    parser = argparse.ArgumentParser(
+        description="Test the Lenovo Trusted AI Controller (TAC)"
+    )
     sub = parser.add_subparsers(dest="command")
     sub.required = True
-    sub.add_parser("check-interface", help="check that /dev/tacN exists")
-    sub.add_parser("resource", help="print TAC nodes and key handles")
+    _ = sub.add_parser("check-interface", help="check that /dev/tacN exists")
+    _ = sub.add_parser("resource", help="print TAC nodes and key handles")
     for name, text in (
         ("version", "query the TAC hardware base and spec"),
         ("get-id", "read the ID stored in a key handle"),
-        ("lifecycle", "provision/read/clear one key handle (destructive)"),
+        ("lifecycle", "generate/read/clear one key handle (destructive)"),
     ):
         p = sub.add_parser(name, help=text)
-        p.add_argument("--node", default="tac0", help="default: tac0")
+        _ = p.add_argument("--node", required=True, help="e.g. tac0")
         if name != "version":
-            p.add_argument("--handle", type=parse_handle, required=True)
+            _ = p.add_argument("--handle", type=parse_handle, required=True)
     args = parser.parse_args(argv)
+    command: str = args.command
 
     try:
-        if args.command == "check-interface":
+        if command == "check-interface":
             check_interface()
-        elif args.command == "resource":
+        elif command == "resource":
             resource()
-        elif args.command == "version":
-            Tac.probe(TacNode(args.node))
-        elif args.command == "get-id":
-            show_id(TacNode(args.node), args.handle)
-        elif args.command == "lifecycle":
-            lifecycle(TacNode(args.node), args.handle)
+        else:
+            node = TacNode(args.node)
+            if command == "version":
+                _ = Tac.probe(node)
+            elif command == "get-id":
+                show_id(node, args.handle)
+            else:
+                lifecycle(node, args.handle)
     except TacError as exc:
         raise SystemExit("FAIL: {}".format(exc))
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    main()

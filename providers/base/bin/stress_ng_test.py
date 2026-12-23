@@ -32,6 +32,7 @@ from subprocess import (
     TimeoutExpired,
 )
 import os
+from pathlib import Path
 import shlex
 import shutil
 import stat
@@ -146,12 +147,31 @@ def get_cpu_times() -> "list[tuple[float, float]]":
     return times
 
 
+def get_isolated_cpus(
+    path: Path = Path("/sys/devices/system/cpu/isolated"),
+) -> "set[int]":
+    """Return CPUs excluded from scheduling (isolcpus=), e.g. "2-3,5"."""
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return set()
+    cpus: "set[int]" = set()
+    for part in filter(None, text.split(",")):
+        first, _, last = part.partition("-")
+        cpus.update(range(int(first), int(last or first) + 1))
+    return cpus
+
+
 def check_cpu_utilisation(
     before: "list[tuple[float, float]]",
     after: "list[tuple[float, float]]",
+    skip_cpus: "set[int]",
     threshold: float = MIN_CPU_BUSY_PERCENT,
 ) -> bool:
-    """Return True if every CPU averaged at least `threshold`% busy."""
+    """Return True if every CPU, except skip_cpus, averaged >= threshold% busy.
+
+    skip_cpus are isolated CPUs, which the scheduler never gives to stress-ng.
+    """
     if len(before) != len(after):
         print(
             f"** CPU count changed during the test "
@@ -162,6 +182,9 @@ def check_cpu_utilisation(
     for cpu, ((busy0, total0), (busy1, total1)) in enumerate(
         zip(before, after)
     ):
+        if cpu in skip_cpus:
+            print(f"CPU{cpu} skipped: isolated by the kernel (isolcpus)")
+            continue
         total = total1 - total0
         percent = 100 * (busy1 - busy0) / total if total > 0 else 0
         print(f"CPU{cpu} average utilisation: {percent:.1f}%")
@@ -211,7 +234,11 @@ def stress_cpu(args):
     retval = test_object.run()
     cpu_times_after = get_cpu_times()
     print(test_object.results)
-    if not check_cpu_utilisation(cpu_times_before, cpu_times_after):
+    if not check_cpu_utilisation(
+        cpu_times_before,
+        cpu_times_after,
+        skip_cpus=get_isolated_cpus(),
+    ):
         retval = retval or 1
     return retval
 

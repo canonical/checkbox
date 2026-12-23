@@ -43,6 +43,11 @@ class TestCpuUtilisation(unittest.TestCase):
         after = [(110, 200), (20, 200)]
         self.assertFalse(check_cpu_utilisation(before, after))
 
+    def test_cpu_count_mismatch_fails(self):
+        before = [(0, 0), (0, 0)]
+        after = [(100, 100)]
+        self.assertFalse(check_cpu_utilisation(before, after))
+
 
 class TestMemoryFunctions(unittest.TestCase):
     @patch("stress_ng_test.run")

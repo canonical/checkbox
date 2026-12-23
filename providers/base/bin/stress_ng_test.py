@@ -152,6 +152,12 @@ def check_cpu_utilisation(
     threshold: float = MIN_CPU_BUSY_PERCENT,
 ) -> bool:
     """Return True if every CPU averaged at least `threshold`% busy."""
+    if len(before) != len(after):
+        print(
+            f"** CPU count changed during the test "
+            f"{len(before)} -> {len(after)}"
+        )
+        return False
     ok = True
     for cpu, ((busy0, total0), (busy1, total1)) in enumerate(
         zip(before, after)

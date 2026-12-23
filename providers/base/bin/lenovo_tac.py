@@ -41,16 +41,19 @@ To add a new base, add a subclass of Tac, ClearableTac or KeyStoreTac
 values of its spec.
 The subclass registers itself; no other code changes.
 
-GENERATE_KEY cannot select the handle: the EC selects a free key and
-returns its handle. To test one handle, KeyLifecycle generates
-throw-away keys until the EC returns that handle, and then clears only
-the handles that it created. GET_KEY locks itself until the next boot
-after 10 wrong passwords, so the test never sends GET_KEY with a password
-that can be wrong.
+GENERATE_KEY cannot select the handle: the request always carries 0x8000,
+and the EC stores the key in the lowest free handle and returns it. To
+test one handle, KeyLifecycle generates throw-away keys until the EC
+returns that handle, checks that each returned handle was the lowest
+free one, and then clears only the handles that it created. GET_KEY
+locks itself until the next boot after 10 wrong passwords, so the test
+never sends GET_KEY with a password that can be wrong.
 
 Handles that hold production keys can be excluded with the environment
 variable LENOVO_TAC_IGNORE_HANDLES, a list of "tacN:0x800X" (one node) or
-"0x800X" (all nodes) separated by spaces or commas.
+"0x800X" (all nodes) separated by spaces or commas. An ignored handle
+that is empty can still get a throw-away key while a higher handle is
+tested, because the EC selects the handle; the test clears it again.
 """
 
 import argparse
@@ -239,45 +242,74 @@ class KeyStoreTac(ClearableTac):
     PASSWORD_LEN: ClassVar[int]
     ID_LEN: ClassVar[int]
     KEY_LEN: ClassVar[int]
-    # The GENERATE_KEY status codes of the spec: {code: meaning}
+    # The ID that GET_ID returns (with status OK) for an empty handle
+    EMPTY_ID: ClassVar[bytes]
+    # The status codes of the spec for each command: {code: meaning}
     GENERATE_KEY_STATUS: ClassVar["dict[int, str]"] = {}
+    GET_KEY_STATUS: ClassVar["dict[int, str]"] = {}
+    GET_ID_STATUS: ClassVar["dict[int, str]"] = {}
 
-    def _payload(self, data: bytes, length: int) -> "bytes | None":
-        """Return Data[1..length] on success, else None."""
-        if data and data[0] == self.STATUS_OK and len(data) > length:
-            return data[1:][:length]
-        return None
-
-    def get_id(self, handle: int) -> "bytes | None":
-        """Return the ID stored in a handle, or None if it is empty."""
-        self.check_handle(handle)
-        return self._payload(self._send(self.CMD_GET_ID, handle), self.ID_LEN)
-
-    def get_key(self, handle: int, password: bytes) -> "bytes | None":
-        self.check_handle(handle)
-        data = self._send(self.CMD_GET_KEY, handle, password)
-        return self._payload(data, self.KEY_LEN)
-
-    def generate_key(self, password: bytes, ident: bytes) -> int:
-        """Store a new key and return the handle that the EC selected."""
-        data = self._send(
-            self.CMD_GENERATE_KEY, self.GENERATE_KEY_HANDLE, password + ident
-        )
+    def _payload(
+        self,
+        name: str,
+        table: "dict[int, str]",
+        data: bytes,
+        length: int,
+        handle: "int | None" = None,
+    ) -> bytes:
+        """Return Data[1..length]; raise TacError if the command failed."""
+        where = "" if handle is None else " on handle 0x{:04x}".format(handle)
         if not data:
-            raise TacError("empty GENERATE_KEY response")
+            raise TacError("empty {} response{}".format(name, where))
         status = data[0]
         if status != self.STATUS_OK:
             raise TacError(
-                "GENERATE_KEY failed, status 0x{:02x} ({})".format(
+                "{} failed{}, status 0x{:02x} ({})".format(
+                    name,
+                    where,
                     status,
-                    self.GENERATE_KEY_STATUS.get(status, "not in the spec"),
+                    table.get(status, "not in the spec"),
                 )
             )
-        if len(data) < 3:
+        if len(data) <= length:
             raise TacError(
-                "short GENERATE_KEY response ({} bytes)".format(len(data))
+                "short {} response ({} bytes)".format(name, len(data))
             )
-        handle = int.from_bytes(data[1:3], "little")
+        return data[1:][:length]
+
+    def get_id(self, handle: int) -> bytes:
+        """Return the ID stored in a handle (EMPTY_ID if it is empty)."""
+        self.check_handle(handle)
+        data = self._send(self.CMD_GET_ID, handle)
+        return self._payload(
+            "GET_ID", self.GET_ID_STATUS, data, self.ID_LEN, handle
+        )
+
+    def is_empty(self, handle: int) -> bool:
+        return self.get_id(handle) == self.EMPTY_ID
+
+    def get_key(self, handle: int, password: bytes) -> bytes:
+        self.check_handle(handle)
+        data = self._send(self.CMD_GET_KEY, handle, password)
+        return self._payload(
+            "GET_KEY", self.GET_KEY_STATUS, data, self.KEY_LEN, handle
+        )
+
+    def generate_key(self, password: bytes, ident: bytes) -> int:
+        """
+        Store a new key and return the handle that the EC selected.
+
+        The request always carries GENERATE_KEY_HANDLE (the start of the
+        key handle range); the EC stores the key in the lowest free
+        handle and returns that handle.
+        """
+        data = self._send(
+            self.CMD_GENERATE_KEY, self.GENERATE_KEY_HANDLE, password + ident
+        )
+        payload = self._payload(
+            "GENERATE_KEY", self.GENERATE_KEY_STATUS, data, 2
+        )
+        handle = int.from_bytes(payload, "little")
         if handle not in self.HANDLES:
             raise TacError(
                 "GENERATE_KEY returned handle 0x{:04x}".format(handle)
@@ -297,18 +329,21 @@ class TacLA1(KeyStoreTac):
     CMD_GET_ID = 0xCC
     CMD_CLEAR_KEY = 0xCD
     CMD_CLEAR_ALL = 0xCE
+    # Spec section 3: bytes 1-2 are always 0x8000; the EC selects the handle
     GENERATE_KEY_HANDLE = 0x8000
     PASSWORD_LEN = 32
     ID_LEN = 16
     KEY_LEN = 32
+    # Not in the spec: an empty handle returns status 0x00 and an all-0xFF
+    # ID (seen on BIOS WACN15WW)
+    EMPTY_ID = b"\xff" * 16
     GENERATE_KEY_STATUS = {
         0x00: "success",
         0x80: "no free key available",
-        # The spec says only "other fail". The BIOS also returns 0x81 when
-        # it sees the TAC as not ready.
-        0x81: "other fail; also returned when the BIOS sees the TAC as "
-        "not ready",
+        0x81: "other fail, GENERATE_KEY failed",
     }
+    GET_KEY_STATUS = {0x00: "success", 0x01: "fail"}
+    GET_ID_STATUS = {0x00: "success", 0x01: "fail"}
 
 
 class TacLA3(ClearableTac):
@@ -361,10 +396,13 @@ class KeyLifecycle:
     Steps of run():
 
     1. Fail if the handle already holds a key (it may be a production
-       key; it is never changed).
+       key; it is never changed). A handle is empty when GET_ID returns
+       EMPTY_ID; a GET_ID failure fails the test.
     2. Send GENERATE_KEY with a random password and ID until the EC
-       returns the handle under test. The EC selects the handle, so
-       throw-away keys are made on the free handles before it.
+       returns the handle under test. The EC cannot be told which handle
+       to use: it selects the lowest free handle, so throw-away keys are
+       made on the free handles before it. Each returned handle must be
+       the lowest free handle before the call.
     3. Read the key twice with GET_KEY (with the right password only, so
        the 10-wrong-passwords lock is never hit) and check that it is
        not all zero and is stable, and that GET_ID returns the ID sent.
@@ -380,7 +418,7 @@ class KeyLifecycle:
 
     def run(self) -> None:
         tac, handle = self.tac, self.handle
-        if tac.get_id(handle) is not None:
+        if not tac.is_empty(handle):
             raise TacError(
                 "handle 0x{0:04x} of {1} already holds a key; add "
                 "'{1}:0x{0:04x}' to {2} if it is a production key".format(
@@ -393,7 +431,7 @@ class KeyLifecycle:
             failed = [h for h in self.created if not tac.clear_key(h)]
         if failed:
             raise TacError("CLEAR_KEY failed for {}".format(_hex(failed)))
-        left = [h for h in self.created if tac.get_id(h) is not None]
+        left = [h for h in self.created if not tac.is_empty(h)]
         if left:
             raise TacError(
                 "handle(s) {} still hold an ID after CLEAR_KEY".format(
@@ -406,10 +444,30 @@ class KeyLifecycle:
             )
         )
 
+    def _lowest_free(self) -> int:
+        """Return the handle that the next GENERATE_KEY must fill.
+
+        The GENERATE_KEY input handle is always 0x8000 (spec section 3):
+        the EC picks the free handle itself and returns it. Lenovo
+        confirmed (FLAG-375) that the EC picks the lowest free handle.
+        The test cannot choose the handle, so it uses this rule to know
+        which handle a GENERATE_KEY will fill, and checks the returned
+        handle against it. A different handle means the EC broke the
+        rule, or that it overwrote a key or reported a wrong handle.
+
+        :raises TacError: when no handle is empty.
+        """
+        for handle in self.tac.HANDLES:
+            if self.tac.is_empty(handle):
+                return handle
+        raise TacError("no free key handle")
+
     def _generate_target(self) -> None:
         tac = self.tac
-        # Ends: generate_key() returns only HANDLES, and a repeat raises
+        # Ends: each call fills the lowest free handle, which is at or below
+        # the empty target; a handle that stays free is caught as a repeat
         while True:
+            expected = self._lowest_free()
             password = os.urandom(tac.PASSWORD_LEN)
             ident = os.urandom(tac.ID_LEN)
             got = tac.generate_key(password, ident)
@@ -417,6 +475,11 @@ class KeyLifecycle:
             if got in self.created:
                 raise TacError("handle 0x{:04x} returned twice".format(got))
             self.created.append(got)
+            if got != expected:
+                raise TacError(
+                    "GENERATE_KEY returned handle 0x{:04x}, expected the "
+                    "lowest free handle 0x{:04x}".format(got, expected)
+                )
             if got == self.handle:
                 self._verify(password, ident)
                 return
@@ -424,8 +487,6 @@ class KeyLifecycle:
     def _verify(self, password: bytes, ident: bytes) -> None:
         tac, handle = self.tac, self.handle
         key = tac.get_key(handle, password)
-        if key is None:
-            raise TacError("GET_KEY failed after GENERATE_KEY")
         if key == bytes(len(key)):
             raise TacError("GET_KEY returned an all-zero key")
         if tac.get_key(handle, password) != key:
@@ -459,8 +520,9 @@ def check_interface() -> None:
 
 
 def show_id(node: TacNode, handle: int) -> None:
-    ident = key_store(node).get_id(handle)
-    if ident is None:
+    tac = key_store(node)
+    ident = tac.get_id(handle)
+    if ident == tac.EMPTY_ID:
         print("Handle 0x{:04x}: empty".format(handle))
     else:
         print("Handle 0x{:04x}: ID {}".format(handle, ident.hex()))

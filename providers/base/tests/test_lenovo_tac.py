@@ -9,10 +9,11 @@ import lenovo_tac
 
 
 class FakeTac:
-    """In-memory model of the TAC behind WMI method 99 (from the ASL)."""
+    """In-memory model of the TAC behind WMI method 99 (BIOS WACN15WW)."""
 
     def __init__(self, base: int = 1) -> None:
         self.base: int = base
+        # False: the old BIOS (WACN13WW), which fails every key command
         self.ready: bool = True
         self.handles: "dict[int, tuple[bytes, bytes, bytes]]" = {}
         self.request: bytes = b""
@@ -23,8 +24,10 @@ class FakeTac:
         if cmd == 0x5A:
             return struct.pack("<HH", self.base, 2)
         if not self.ready:
-            # BIOS TMVR != 1: answers at once, without the EC
-            return bytes([0x81, 0, 0]) if cmd == 0xCA else bytes([1, 0])
+            # Answers at once, without the EC
+            if cmd == 0xCA:
+                return bytes([0x81, 0, 0])
+            return bytes([1]) + bytes(16 if cmd == 0xCC else 0)
         if cmd == 0xCA:
             pw, ident = req[3:35], req[35:51]
             free = [
@@ -43,7 +46,7 @@ class FakeTac:
             return bytes([1]) + bytes(32)
         if cmd == 0xCC:
             entry = self.handles.get(handle)
-            return bytes([0]) + entry[1] if entry else bytes([1]) + bytes(16)
+            return bytes([0]) + (entry[1] if entry else EMPTY)
         if cmd in (0xCD, 0x30):
             return bytes([0 if self.handles.pop(handle, None) else 1])
         if cmd in (0xCE, 0x31):
@@ -63,6 +66,7 @@ class FakeTac:
 
 
 PROD = (b"p" * 32, b"i" * 16, b"k" * 32)
+EMPTY = b"\xff" * 16
 
 
 class LenovoTacTests(unittest.TestCase):
@@ -198,21 +202,24 @@ class LenovoTacTests(unittest.TestCase):
 
     def test_lifecycle_clears_created_keys_on_failure(self) -> None:
         self.tac.handles[0x8000] = PROD
-        with patch.object(lenovo_tac.TacLA1, "get_key", return_value=None):
+        error = lenovo_tac.TacError("GET_KEY failed")
+        with patch.object(lenovo_tac.TacLA1, "get_key", side_effect=error):
             with self.assertRaises(lenovo_tac.TacError):
                 lenovo_tac.lifecycle(self.node, 0x8001)
         self.assertEqual(self.tac.handles, {0x8000: PROD})
 
-    def test_main_reports_tac_not_ready(self) -> None:
+    def test_main_reports_old_bios(self) -> None:
+        # The old BIOS fails GET_ID, so the test stops before GENERATE_KEY
         self.tac.ready = False
         with self.assertRaises(SystemExit) as cm:
             lenovo_tac.main(
                 ["lifecycle", "--node", "tac0", "--handle", "0x8000"]
             )
-        self.assertIn(
-            "FAIL: GENERATE_KEY failed, status 0x81", str(cm.exception)
+        self.assertEqual(
+            str(cm.exception),
+            "FAIL: GET_ID failed on handle 0x8000, status 0x01 (fail)",
         )
-        self.assertIn("not ready", str(cm.exception))
+        self.assertEqual(self.tac.request, b"\xcc\x00\x80")
 
     def test_generate_key_status_from_spec(self) -> None:
         tac = lenovo_tac.key_store(self.node)
@@ -221,6 +228,12 @@ class LenovoTacTests(unittest.TestCase):
         with self.assertRaises(lenovo_tac.TacError) as cm:
             tac.generate_key(PROD[0], PROD[1])
         self.assertIn("status 0x80 (no free key available)", str(cm.exception))
+        self.tac.ready = False
+        with self.assertRaises(lenovo_tac.TacError) as cm:
+            tac.generate_key(PROD[0], PROD[1])
+        self.assertIn(
+            "status 0x81 (other fail, GENERATE_KEY failed)", str(cm.exception)
+        )
         with patch.object(tac.node, "transact", return_value=b"\x42\0\0"):
             with self.assertRaises(lenovo_tac.TacError) as cm:
                 tac.generate_key(PROD[0], PROD[1])
@@ -294,12 +307,52 @@ class LenovoTacTests(unittest.TestCase):
                 lenovo_tac.lifecycle(self.node, 0x8001)
         self.assertIn("handle 0x8000 returned twice", str(cm.exception))
 
+    def test_lifecycle_needs_lowest_free_handle(self) -> None:
+        self.tac.handles[0x8001] = PROD
+        with patch.object(
+            lenovo_tac.TacLA1, "generate_key", return_value=0x8002
+        ), patch.object(lenovo_tac.TacLA1, "clear_key") as clear:
+            with self.assertRaises(lenovo_tac.TacError) as cm:
+                lenovo_tac.lifecycle(self.node, 0x8002)
+        self.assertIn(
+            "returned handle 0x8002, expected the lowest free handle 0x8000",
+            str(cm.exception),
+        )
+        clear.assert_called_once_with(0x8002)
+
+    def test_lifecycle_no_free_handle(self) -> None:
+        # The target is empty at the start but no handle is free later
+        side_effect = [True] + [False] * 8
+        with patch.object(
+            lenovo_tac.TacLA1, "is_empty", side_effect=side_effect
+        ):
+            with self.assertRaises(lenovo_tac.TacError) as cm:
+                lenovo_tac.lifecycle(self.node, 0x8000)
+        self.assertIn("no free key handle", str(cm.exception))
+
+    def test_key_commands_report_status_and_short_reply(self) -> None:
+        tac = lenovo_tac.key_store(self.node)
+        with self.assertRaises(lenovo_tac.TacError) as cm:
+            _ = tac.get_key(0x8003, PROD[0])
+        self.assertEqual(
+            str(cm.exception),
+            "GET_KEY failed on handle 0x8003, status 0x01 (fail)",
+        )
+        with patch.object(tac.node, "transact", return_value=b"\0" * 16):
+            with self.assertRaises(lenovo_tac.TacError) as cm:
+                _ = tac.get_id(0x8000)
+        self.assertIn("short GET_ID response (16 bytes)", str(cm.exception))
+
     def test_lifecycle_verifies_key_and_id(self) -> None:
         key, other = b"k" * 32, b"j" * 32
         for name, values, error in (
             ("get_key", [bytes(32)], "all-zero key"),
             ("get_key", [key, other], "not stable"),
-            ("get_id", [None, b"x" * 16, None], "GET_ID does not match"),
+            (
+                "get_id",
+                [EMPTY, EMPTY, b"x" * 16, EMPTY],
+                "GET_ID does not match",
+            ),
         ):
             with patch.object(lenovo_tac.TacLA1, name, side_effect=values):
                 with self.assertRaises(lenovo_tac.TacError) as cm:

@@ -34,8 +34,9 @@ The tests need:
 
 - a kernel with the `lenovo-wmi-other` driver that creates `/dev/tacN`
   (the `debugfs` interface of other versions of the driver is not supported);
-- a TAC that the BIOS reports as ready. When it is not ready, the TAC returns
-  status `0x81` for every key command.
+- a BIOS with working TAC key commands. On an older BIOS (for example
+  `WACN13WW`), `GET_ID` returns status `0x01` and `GENERATE_KEY` returns
+  `0x81`, so every key-lifecycle job fails.
 
 To check the TAC by hand before you run the tests, send `GET_VERSION`
 (`0x5A`) as root:
@@ -86,13 +87,17 @@ to the TAC. The job:
 
 1. Checks that the TAC base has key commands (LA1) and that the handle is
    valid for that base.
-2. Checks with `GET_ID` that the handle is empty. If it holds a key, the job
-   fails and does not change the key.
+2. Checks with `GET_ID` that the handle is empty. An empty handle returns
+   status `0x00` and an ID of 16 `0xFF` bytes. If the handle holds a key, the
+   job fails and does not change the key. If `GET_ID` fails, the job fails.
 3. Sends `GENERATE_KEY` with a random password and ID until the TAC returns the
-   handle under test. `GENERATE_KEY` always takes handle `0x8000` and the EC
-   selects a free key, so the test cannot choose the handle directly; it
-   creates throw-away keys on the lower free handles first. `GENERATE_KEY`
-   never overwrites a key that is in use.
+   handle under test. The input handle of `GENERATE_KEY` is always `0x8000`
+   (spec section 3); the EC selects the lowest free handle and returns it. The
+   test cannot choose the handle directly, so it creates throw-away keys on
+   the lower free handles first, and checks that each returned handle is the
+   lowest free one. `GENERATE_KEY` never overwrites a key that is in use.
+   A lower handle in `LENOVO_TAC_IGNORE_HANDLES` that is empty also gets a
+   throw-away key, which is cleared in step 5.
 4. Reads the key two times with `GET_KEY` and checks that it is not all zero
    and that it does not change, then checks the ID with `GET_ID`.
 5. Clears every key that it created with `CLEAR_KEY`, also when a step
@@ -102,10 +107,9 @@ to the TAC. The job:
 The TAC locks `GET_KEY` until the next boot after 10 wrong passwords. The job
 sends `GET_KEY` only with the password that it sent with `GENERATE_KEY`.
 
-When `GENERATE_KEY` fails, the job gives the status and its meaning from the
-spec: `0x80` no free key available, `0x81` other fail. For `0x81`, the
-message also says that the BIOS returns it when it sees the TAC as not
-ready.
+When a key command fails, the job gives the status and its meaning from the
+spec, for example `GENERATE_KEY` `0x80` no free key available, `0x81` other
+fail (`GENERATE_KEY` failed), and `GET_KEY`/`GET_ID` `0x01` fail.
 
 ### Optional environment variables
 
@@ -154,7 +158,8 @@ jobs, run by `KeyLifecycle`), of `ClearableTac` when it has only the
 clear commands, else of `Tac`. Set `BASE_ID`, `NAME` and
 `HANDLES` (required) and the
 values that are different from the parent class (command codes, lengths,
-`GENERATE_KEY_STATUS`). The subclass registers itself; the resource job,
+`GENERATE_KEY_STATUS`, `GET_KEY_STATUS`, `GET_ID_STATUS`, `EMPTY_ID`). The
+subclass registers itself; the resource job,
 the jobs and the test plans do not change. For example, a base that uses
 the LA1 commands with 16 key handles:
 

@@ -133,8 +133,8 @@ class StressNg:
 MIN_CPU_BUSY_PERCENT = 90
 
 
-def get_cpu_times() -> "list[tuple[float, float]]":
-    """Return per-CPU (busy, total) tick counters, guest time excluded."""
+def get_cumulative_cpu_times() -> "list[tuple[float, float]]":
+    """Return cumulative per-CPU (busy, total) seconds since boot."""
     times: "list[tuple[float, float]]" = []
     for t in psutil.cpu_times(percpu=True):
         total = sum(
@@ -230,9 +230,9 @@ def stress_cpu(args):
         wrapper_timeout=end_time,
         extra_options="--metrics-brief --tz --times",
     )
-    cpu_times_before = get_cpu_times()
+    cpu_times_before = get_cumulative_cpu_times()
     retval = test_object.run()
-    cpu_times_after = get_cpu_times()
+    cpu_times_after = get_cumulative_cpu_times()
     print(test_object.results)
     if not check_cpu_utilisation(
         cpu_times_before,

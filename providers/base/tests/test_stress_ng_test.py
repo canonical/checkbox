@@ -190,13 +190,13 @@ class TestMainFunction(unittest.TestCase):
         self.assertEqual(main(), 1)
 
     @patch("stress_ng_test.check_cpu_utilisation", return_value=False)
-    @patch("stress_ng_test.get_cpu_times")
+    @patch("stress_ng_test.get_cumulative_cpu_times")
     @patch("stress_ng_test.check_output")
     @patch("sys.argv", ["stress_ng_test.py", "cpu"])
     def test_main_stress_cpu_idle_cpu_fails(
         self,
         check_output_mock,
-        get_cpu_times_mock,
+        get_cumulative_cpu_times_mock,
         check_utilisation_mock,
         shutil_which_mock,
         os_geteuid_mock,
@@ -204,13 +204,13 @@ class TestMainFunction(unittest.TestCase):
         self.assertEqual(main(), 1)
 
     @patch("stress_ng_test.check_cpu_utilisation", return_value=True)
-    @patch("stress_ng_test.get_cpu_times")
+    @patch("stress_ng_test.get_cumulative_cpu_times")
     @patch("stress_ng_test.check_output")
     @patch("sys.argv", ["stress_ng_test.py", "cpu"])
     def test_main_stress_cpu_success(
         self,
         check_output_mock,
-        get_cpu_times_mock,
+        get_cumulative_cpu_times_mock,
         check_utilisation_mock,
         shutil_which_mock,
         os_geteuid_mock,

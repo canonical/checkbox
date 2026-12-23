@@ -136,6 +136,28 @@ State,other,nothexh,8,N/A,State,N/A
         with self.assertRaises(ValueError):
             _ = bmc.lan_report(IPV4.replace("192.0.2.10", "0.0.0.0"), IPV6)
 
+    def test_ipv6_keeps_unique_addresses_in_source_order(self) -> None:
+        ipv6 = """Section Lan6_Conf_Channel_7
+IPv6_Static_Address_0 2001:db8::2
+IPv6_Static_Address_1 2001:0db8::2
+IPv6_Static_Address_2 2001:db8::1
+EndSection
+"""
+        config = bmc.lan_channels(ipv6)["7"].ipv6
+        self.assertEqual(
+            bmc.ipv6_fields(config).addresses,
+            (
+                ipaddress.IPv6Address("2001:db8::2"),
+                ipaddress.IPv6Address("2001:db8::1"),
+            ),
+        )
+        self.assertIn("2001:db8::2, 2001:db8::1", bmc.lan_report(IPV4, ipv6))
+
+    def test_dhcp_without_lease_has_no_assigned_address(self) -> None:
+        config = bmc.lan_channels(IPV6)["7"].ipv6
+        self.assertEqual(bmc.ipv6_fields(config).addresses, ())
+        self.assertIn("::", bmc.lan_report(IPV4, IPV6))
+
     def test_channels_use_real_ids_and_ignore_disabled_addresses(self) -> None:
         ipv6 = IPV6.replace("::", "2001:db8::7").replace("Disabled", "Active")
         ipv6 += """Section Lan6_Conf_Channel_3

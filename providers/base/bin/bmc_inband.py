@@ -30,6 +30,11 @@ class LanChannel(NamedTuple):
     ipv6: "dict[str, str]"
 
 
+class IPv6Fields(NamedTuple):
+    mode: str
+    addresses: "tuple[ipaddress.IPv6Address, ...]"
+
+
 def fields(text: str) -> "dict[str, str]":
     return {
         key.strip().lower(): value.strip()
@@ -105,8 +110,8 @@ def lan_channels(text: str) -> "dict[str, LanChannel]":
     return channels
 
 
-def ipv6_fields(config: "dict[str, str]") -> "tuple[str, str]":
-    addresses: "dict[str, None]" = {}
+def ipv6_fields(config: "dict[str, str]") -> IPv6Fields:
+    addresses: "dict[ipaddress.IPv6Address, None]" = {}
     modes: "set[str]" = set()
     unassigned: "set[str]" = set()
     for key, value in config.items():
@@ -129,8 +134,8 @@ def ipv6_fields(config: "dict[str, str]") -> "tuple[str, str]":
         if config.get(f"{base}_status{suffix}") == "Disabled":
             continue
         ip = address(value, 6)
-        if ip:
-            addresses[str(ip)] = None
+        if isinstance(ip, ipaddress.IPv6Address):
+            addresses[ip] = None
             if mode:
                 modes.add(mode)
     enabled = config.get("ipv6_ipv4_addressing_enables")
@@ -139,8 +144,8 @@ def ipv6_fields(config: "dict[str, str]") -> "tuple[str, str]":
         and len(unassigned) == 1
         and enabled in ("IPv6_and_IPv4", "IPv6_Only")
     ):
-        return next(iter(unassigned)), "::"
-    return ", ".join(sorted(modes)), ", ".join(addresses)
+        return IPv6Fields(next(iter(unassigned)), ())
+    return IPv6Fields(", ".join(sorted(modes)), tuple(addresses))
 
 
 def lan_report(ipv4: str, ipv6: str) -> str:
@@ -175,7 +180,10 @@ def lan_report(ipv4: str, ipv6: str) -> str:
             and int(ip) != 0xFFFFFFFF
         ):
             complete = True
-        mode, ipv6_address = ipv6_fields(v6)
+        mode, addresses = ipv6_fields(v6)
+        ipv6_text = ", ".join(map(str, addresses))
+        if mode and not addresses:
+            ipv6_text = "::"
         lines.append(
             format_fields(
                 [
@@ -183,7 +191,7 @@ def lan_report(ipv4: str, ipv6: str) -> str:
                     ("V4 Network Mode", source),
                     ("IPv4 Address", str(ip) if ip else ""),
                     ("V6 Network Mode", mode),
-                    ("IPv6 Address", ipv6_address),
+                    ("IPv6 Address", ipv6_text),
                 ]
             )
         )

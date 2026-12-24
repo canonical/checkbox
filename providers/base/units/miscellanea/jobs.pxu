@@ -696,3 +696,15 @@ estimated_duration: 120.0
 id: miscellanea/check-hardware-attributes
 command: check_hardware_attributes.py
 _summary: Check that all the attributes are able to read
+
+plugin: shell
+category_id: com.canonical.plainbox::miscellanea
+estimated_duration: 2.0
+id: miscellanea/screen-deb-pkg
+requires: package.name == 'apt'
+command: screen_deb_pkg.py
+_summary: Check installed Debian packages against Ubuntu public apt indexes
+_purpose:
+ Verify that every installed Debian package is available from the Ubuntu
+ public archive using local apt indexes. Run 'sudo apt-get update' beforehand
+ so /var/lib/apt/lists/ reflects the current Ubuntu archive.

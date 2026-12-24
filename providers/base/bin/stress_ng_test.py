@@ -32,6 +32,7 @@ from subprocess import (
     TimeoutExpired,
 )
 import os
+from pathlib import Path
 import shlex
 import shutil
 import stat
@@ -128,6 +129,70 @@ class StressNg:
 
 # Define CPU-related functions...
 
+# Minimum average busy percentage every CPU must reach during the CPU test
+MIN_CPU_BUSY_PERCENT = 90
+
+
+def get_cumulative_cpu_times() -> "list[tuple[float, float]]":
+    """Return cumulative per-CPU (busy, total) seconds since boot."""
+    times: "list[tuple[float, float]]" = []
+    for t in psutil.cpu_times(percpu=True):
+        total = sum(
+            v
+            for k, v in t._asdict().items()
+            if k not in ("guest", "guest_nice")
+        )
+        idle = t.idle + getattr(t, "iowait", 0)
+        times.append((total - idle, total))
+    return times
+
+
+def get_isolated_cpus(
+    path: Path = Path("/sys/devices/system/cpu/isolated"),
+) -> "set[int]":
+    """Return CPUs excluded from scheduling (isolcpus=), e.g. "2-3,5"."""
+    try:
+        text = path.read_text().strip()
+    except OSError:
+        return set()
+    cpus: "set[int]" = set()
+    for part in filter(None, text.split(",")):
+        first, _, last = part.partition("-")
+        cpus.update(range(int(first), int(last or first) + 1))
+    return cpus
+
+
+def check_cpu_utilisation(
+    before: "list[tuple[float, float]]",
+    after: "list[tuple[float, float]]",
+    skip_cpus: "set[int]",
+    threshold: float = MIN_CPU_BUSY_PERCENT,
+) -> bool:
+    """Return True if every CPU, except skip_cpus, averaged >= threshold% busy.
+
+    skip_cpus are isolated CPUs, which the scheduler never gives to stress-ng.
+    """
+    if len(before) != len(after):
+        print(
+            f"** CPU count changed during the test "
+            f"{len(before)} -> {len(after)}"
+        )
+        return False
+    ok = True
+    for cpu, ((busy0, total0), (busy1, total1)) in enumerate(
+        zip(before, after)
+    ):
+        if cpu in skip_cpus:
+            print(f"CPU{cpu} skipped: isolated by the kernel (isolcpus)")
+            continue
+        total = total1 - total0
+        percent = 100 * (busy1 - busy0) / total if total > 0 else 0
+        print(f"CPU{cpu} average utilisation: {percent:.1f}%")
+        if percent < threshold:
+            print(f"** CPU{cpu} was below the {threshold}% threshold!")
+            ok = False
+    return ok
+
 
 def stress_cpu(args):
     """Run stress-ng tests on CPUs."""
@@ -165,8 +230,16 @@ def stress_cpu(args):
         wrapper_timeout=end_time,
         extra_options="--metrics-brief --tz --times",
     )
+    cpu_times_before = get_cumulative_cpu_times()
     retval = test_object.run()
+    cpu_times_after = get_cumulative_cpu_times()
     print(test_object.results)
+    if not check_cpu_utilisation(
+        cpu_times_before,
+        cpu_times_after,
+        skip_cpus=get_isolated_cpus(),
+    ):
+        retval = retval or 1
     return retval
 
 

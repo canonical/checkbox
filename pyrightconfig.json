@@ -6,13 +6,25 @@
   // import it
   "extraPaths": ["checkbox-support"],
   // each provider's bin/ should only be imported by its test/
-  // this blocks imports between scripts in bin/ and cross-providers imports
+  // this blocks cross-provider imports
   "executionEnvironments": [
     {
       // rooting here lets checkbox-ng resolve its own plainbox and
       // checkbox_ng packages
       "root": "checkbox-ng",
       "extraPaths": ["checkbox-support"]
+    },
+    {
+      // used by checkbox-support modules that re-exports part of checkbox-ng
+      "root": "checkbox-support",
+      "extraPaths": ["checkbox-ng"]
+    },
+    {
+      // metabox requires Python 3.8
+      // see metabox/AGENTS.md
+      "root": "metabox",
+      "pythonVersion": "3.8",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
     },
     {
       // manage.py builds the provider with plainbox.provider_manager
@@ -156,4 +168,7 @@
   // because it's very easy to forget a space
   // when implicitly concatenating strings
   "reportImplicitStringConcatenation": "warning",
+  // block sibling imports
+  // used to prevent imports within the same providers/*/bin/
+  "reportImplicitRelativeImport": "error",
 }

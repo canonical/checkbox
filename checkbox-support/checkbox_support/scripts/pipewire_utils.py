@@ -735,9 +735,45 @@ class PipewireTest:
         [sorted_lines.append(item) for item in sorted(sub_items)]
         return sorted_lines
 
+    def _remove_volatile_wpctl_status(self, lines: "list[str]") -> "list[str]":
+        """
+        Remove the parts of the wpctl status that change without the audio
+        configuration changing.
+
+        Two things are volatile:
+        - the daemon cookie in the top level `PipeWire '...'` line, which is
+          regenerated whenever the daemon restarts
+        - the entries under `Clients:`, which are the desktop services that
+          are connected to PipeWire at that moment (e.g. a notifier that
+          starts or stops across a suspend cycle)
+
+        The `Clients:` header is kept, only its entries are removed.
+
+        :param lines: the wpctl status, as returned by readlines()
+
+        :returns: the wpctl status without the volatile parts
+        """
+        stable_lines = []
+        in_clients = False
+        for line in lines:
+            if re.match(r"^\s*[├└]─ Clients:", line):
+                in_clients = True
+                stable_lines.append(line)
+                continue
+            if in_clients:
+                # entries are indented, the section ends at the first blank
+                # or unindented line (the next top level section)
+                if line.strip() and line[0].isspace():
+                    continue
+                in_clients = False
+            stable_lines.append(re.sub(r", cookie:[0-9]+", "", line))
+        return stable_lines
+
     def compare_wpctl_status(self, status_1: str, status_2: str):
         """
-        This method will sort wpctl status for sub-items under catalog only
+        This method will compare two wpctl status after sorting the sub-items
+        under catalog and removing the volatile parts (daemon cookie and
+        connected clients) that are unrelated to the audio configuration
 
         :param status_1: path to first wpctl status
 
@@ -746,8 +782,12 @@ class PipewireTest:
         with open(status_1) as s1, open(status_2) as s2:
             status_1_lines = s1.readlines()
             status_2_lines = s2.readlines()
-            sorted_status_1 = self._sort_wpctl_status(status_1_lines)
-            sorted_status_2 = self._sort_wpctl_status(status_2_lines)
+            sorted_status_1 = self._sort_wpctl_status(
+                self._remove_volatile_wpctl_status(status_1_lines)
+            )
+            sorted_status_2 = self._sort_wpctl_status(
+                self._remove_volatile_wpctl_status(status_2_lines)
+            )
             delta = difflib.unified_diff(sorted_status_1, sorted_status_2, n=0)
             diff = "".join(delta)
             if diff:

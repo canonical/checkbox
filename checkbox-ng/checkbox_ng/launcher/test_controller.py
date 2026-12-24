@@ -29,6 +29,8 @@ from checkbox_ng.launcher.controller import (
     RemoteSessionStates,
 )
 from checkbox_ng.launcher.controller import is_hostname_a_loopback
+from plainbox.impl.result import JobResultBuilder, MemoryJobResult
+from plainbox.impl.session.remote_assistant import Interaction
 
 
 class ControllerTests(TestCase):
@@ -450,6 +452,39 @@ class ControllerTests(TestCase):
         )
         self_mock.finish_job.assert_called_once_with(
             commented_builder.get_result(), job_state
+        )
+
+    def test_verification_reruns_same_job_before_finishing(self) -> None:
+        controller = mock.MagicMock(is_interactive=True)
+        job = dict(
+            id="verify",
+            command="true",
+            num=1,
+            name="Verify",
+            category_name="Tests",
+        )
+        controller.sa.run_job.side_effect = [
+            [
+                Interaction(
+                    "verification",
+                    extra=mock.Mock(
+                        _builder=JobResultBuilder(
+                            outcome="undecided", return_code=0
+                        )
+                    ),
+                )
+            ]
+            for _ in range(2)
+        ]
+        with mock.patch("builtins.input", side_effect=["r", "p"]):
+            RemoteController._run_interactable_jobs(controller, [job])
+
+        self.assertEqual(
+            controller.sa.run_job.call_args_list,
+            [mock.call("verify", True), mock.call("verify", True)],
+        )
+        controller.finish_job.assert_called_once_with(
+            MemoryJobResult({"outcome": "pass", "return_code": 0})
         )
 
     @mock.patch("checkbox_ng.launcher.controller.SimpleUI")

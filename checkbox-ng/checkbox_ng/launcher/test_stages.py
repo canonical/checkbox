@@ -21,9 +21,56 @@ from functools import partial
 from unittest import TestCase, mock
 
 from checkbox_ng.launcher.stages import MainLoopStage, ReportsStage, IJobResult
+from checkbox_ng.launcher.run import ReRunJob
+from plainbox.impl.result import JobResultBuilder
+from plainbox.impl.session.resume import SessionResumeHelper
+from plainbox.impl.session.state import SessionState
+from plainbox.impl.session.suspend import SessionSuspendHelper
+from plainbox.impl.testing_utils import make_job
 
 
 class TestMainLoopStage(TestCase):
+    def test_interrupted_verification_rerun_remains_pending(self):
+        job = make_job("verify", plugin="user-interact-verify", command="true")
+        state = SessionState([job])
+        state.update_desired_job_list([job])
+        stage = mock.MagicMock()
+        stage.sa.get_job_state.return_value = state.job_state_map[job.id]
+        stage.sa.run_job.return_value = JobResultBuilder(
+            outcome=IJobResult.OUTCOME_UNDECIDED, return_code=0
+        )
+        stage._interaction_callback.side_effect = ReRunJob
+        stage.sa.use_job_result.side_effect = (
+            lambda job_id, result: state.update_job_result(job, result)
+        )
+        ui = mock.Mock()
+        ui.wait_for_interaction_prompt.side_effect = ["run", KeyboardInterrupt]
+        with self.assertRaises(KeyboardInterrupt):
+            MainLoopStage._run_single_job_with_ui_loop(stage, job, ui)
+
+        stage.sa.use_job_result.assert_called_once()
+        resumed = SessionResumeHelper([job], None, None).resume(
+            SessionSuspendHelper().suspend(state)
+        )
+        result = resumed.job_state_map[job.id].result
+        self.assertIsNone(result.outcome)
+        self.assertEqual(result.return_code, 0)
+
+        stage.sa.get_job.return_value = job
+        stage.sa.get_job_state.return_value = resumed.job_state_map[job.id]
+        stage.sa.use_job_result.side_effect = (
+            lambda job_id, result: resumed.update_job_result(job, result)
+        )
+        stage._run_single_job_with_ui_loop.return_value = JobResultBuilder(
+            outcome=IJobResult.OUTCOME_PASS
+        )
+        MainLoopStage._run_jobs(stage, [job.id])
+        stage._run_single_job_with_ui_loop.assert_called_once()
+        self.assertEqual(
+            resumed.job_state_map[job.id].result.outcome,
+            IJobResult.OUTCOME_PASS,
+        )
+
     def test__run_single_job_with_ui_loop_quit(self):
         self_mock = mock.MagicMock()
         job_mock = mock.MagicMock()

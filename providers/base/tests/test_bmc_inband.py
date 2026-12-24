@@ -91,6 +91,21 @@ class TestBMCInband(unittest.TestCase):
             self.assertIn("ipmi-sensors", str(error.exception))
             self.assertFalse(path.exists())
 
+    def test_cancelled_collection_does_not_reuse_snapshot(self) -> None:
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "snapshot.json"
+            _ = path.write_text("stale")
+            with patch.object(
+                Path, "is_char_device", return_value=True
+            ), patch(
+                "subprocess.check_output", side_effect=KeyboardInterrupt
+            ), self.assertRaises(
+                SystemExit
+            ) as error:
+                bmc.main(["collect", str(path)])
+            self.assertEqual(error.exception.code, 130)
+            self.assertFalse(path.exists())
+
     def test_csv_uses_names_not_positions(self) -> None:
         data = """Name,Extra,Event,ID,Units,Type,Reading
 "CPU, rear",other,00C0h,7,C,Temperature,35.00
@@ -103,6 +118,46 @@ State,other,nothexh,8,N/A,State,N/A
         for data in ("ID,Name\n1,Fan", SENSORS + "3,Incomplete\n", ""):
             with self.assertRaises(ValueError):
                 _ = bmc.sensor_rows(data)
+
+    def test_sensor_readings_without_units_or_event_masks(self) -> None:
+        data = """ID,Name,Type,Reading,Units,Event
+1,Counter,Other,42,N/A,N/A
+2,CPU,Temperature,35.50,C,0000h
+3,Absent,Fan,N/A,RPM,0000h
+4,Switch,Other,N/A,N/A,N/A
+"""
+        self.assertEqual(
+            bmc.sensor_rows(data),
+            [
+                ("Counter", "42"),
+                ("CPU", "35.50 \u00b0C"),
+                ("Absent", "N/A"),
+                ("Switch", "N/A"),
+            ],
+        )
+
+    def test_sensor_records_need_an_id_and_name(self) -> None:
+        for data in (
+            SENSORS.replace("1,CPU Fan1", "bad,CPU Fan1"),
+            SENSORS.replace("CPU Fan1", ""),
+            SENSORS.splitlines()[0],
+        ):
+            with self.assertRaises(ValueError):
+                _ = bmc.sensor_rows(data)
+
+    def test_event_log_usage_requires_known_capacity(self) -> None:
+        self.assertEqual(
+            bmc.event_usage(CAPACITY, EVENTS.replace("N/A", "Fan")),
+            "Fan(50.00%)\nFree Space (50.00%)",
+        )
+        empty = CAPACITY.replace(": 1\n", ": 0\n")
+        self.assertEqual(bmc.event_usage(empty, ""), "Free Space (100.00%)")
+        for capacity in (
+            empty.replace("16 bytes", "0 bytes"),
+            empty.replace("16 bytes", "unknown"),
+        ):
+            with self.assertRaises(ValueError):
+                _ = bmc.event_usage(capacity, "")
 
     def test_event_log_distinguishes_empty_and_incomplete(self) -> None:
         header = EVENTS.splitlines()[0]

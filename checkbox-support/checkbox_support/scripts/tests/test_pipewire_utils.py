@@ -18,9 +18,11 @@
 # https://github.com/python/cpython/commit/6fdfcec5b11f44f27aae3d53ddeb004150ae1f61
 # Therefore, please don't add new test cases of assertLog.
 
+import os
 import shlex
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import MagicMock, call, patch
 from pathlib import Path
@@ -1270,6 +1272,149 @@ Settings
         mock_wp_status.side_effect = [sorted_list_1, sorted_list_2]
         with self.assertRaises(SystemExit):
             pt.compare_wpctl_status("s1", "s2")
+
+
+class CompareWpctlStatusVolatileStateTests(unittest.TestCase):
+    """
+    The audio_*_suspend jobs compare `wpctl status` taken before and after a
+    suspend cycle. Only the audio configuration is meaningful for that
+    comparison: the daemon cookie and the list of connected clients change
+    whenever a desktop service starts or stops, which has nothing to do with
+    the audio hardware.
+    """
+
+    status_template = """\
+PipeWire 'pipewire-0' [1.0.5, ubuntu@localhost, cookie:{cookie}]
+ └─ Clients:
+{clients}
+
+Audio
+ ├─ Devices:
+ │      49. sof-hda-dsp                         [alsa]
+ │
+ ├─ Sinks:
+ │      57. sof-hda-dsp HDMI / DisplayPort 1 Output [vol: 1.00]
+ │  *   60. sof-hda-dsp Speaker + Headphones     [vol: {sink_vol}]
+ │
+ ├─ Sink endpoints:
+ │
+ ├─ Sources:
+ │  *   61. sof-hda-dsp Digital Microphone        [vol: 0.10]
+ │
+ ├─ Source endpoints:
+ │
+ └─ Streams:
+
+Video
+ ├─ Devices:
+ │
+ ├─ Sinks:
+ │
+ ├─ Sink endpoints:
+ │
+ ├─ Sources:
+ │
+ ├─ Source endpoints:
+ │
+ └─ Streams:
+
+Settings
+ └─ Default Configured Node Names:
+         0. Audio/Sink    alsa_output.pci-0000_00_1f.3-platform-sof_sdw
+"""
+    base_clients = (
+        "        33. WirePlumber                         "
+        "[1.0.5, ubuntu@localhost, pid:1203]\n"
+        "        34. gnome-shell                         "
+        "[1.0.5, ubuntu@localhost, pid:1544]"
+    )
+
+    def make_status(self, cookie=1461778604, clients=None, sink_vol="0.50"):
+        return self.status_template.format(
+            cookie=cookie,
+            clients=self.base_clients if clients is None else clients,
+            sink_vol=sink_vol,
+        )
+
+    def compare(self, status_1, status_2):
+        with tempfile.TemporaryDirectory() as tmp:
+            path_1 = os.path.join(tmp, "before")
+            path_2 = os.path.join(tmp, "after")
+            for path, content in ((path_1, status_1), (path_2, status_2)):
+                with open(path, "w") as f:
+                    f.write(content)
+            return PipewireTest().compare_wpctl_status(path_1, path_2)
+
+    def test_identical_status_matches(self):
+        self.assertIsNone(self.compare(self.make_status(), self.make_status()))
+
+    def test_cookie_change_is_ignored(self):
+        self.assertIsNone(
+            self.compare(
+                self.make_status(cookie=1461778604),
+                self.make_status(cookie=2629832340),
+            )
+        )
+
+    def test_client_replaced_across_suspend_is_ignored(self):
+        # reproduces the failure reported in
+        # https://github.com/canonical/checkbox/issues/3159
+        before = self.make_status(
+            clients=self.base_clients
+            + "\n        40. system-crash-notification           "
+            "[1.0.5, ubuntu@localhost, pid:2201]"
+        )
+        after = self.make_status(
+            cookie=2629832340,
+            clients=self.base_clients
+            + "\n        41. update-notifier                     "
+            "[1.0.5, ubuntu@localhost, pid:2310]",
+        )
+        self.assertIsNone(self.compare(before, after))
+
+    def test_client_added_is_ignored(self):
+        extra_client = (
+            "\n        41. update-notifier                     "
+            "[1.0.5, ubuntu@localhost, pid:2310]"
+        )
+        self.assertIsNone(
+            self.compare(
+                self.make_status(),
+                self.make_status(clients=self.base_clients + extra_client),
+            )
+        )
+
+    def test_volume_change_is_still_detected(self):
+        with self.assertRaises(SystemExit):
+            self.compare(
+                self.make_status(sink_vol="0.50"),
+                self.make_status(sink_vol="0.75"),
+            )
+
+    def test_volume_change_is_detected_despite_client_changes(self):
+        with self.assertRaises(SystemExit):
+            self.compare(
+                self.make_status(sink_vol="0.50"),
+                self.make_status(
+                    cookie=2629832340,
+                    clients=self.base_clients.split("\n")[0],
+                    sink_vol="0.75",
+                ),
+            )
+
+    def test_missing_device_is_still_detected(self):
+        after = self.make_status().replace(
+            " │      49. sof-hda-dsp                         [alsa]\n", ""
+        )
+        with self.assertRaises(SystemExit):
+            self.compare(self.make_status(), after)
+
+    def test_changed_default_node_is_still_detected(self):
+        after = self.make_status().replace(
+            "alsa_output.pci-0000_00_1f.3-platform-sof_sdw", "auto_null"
+        )
+        with self.assertRaises(SystemExit):
+            self.compare(self.make_status(), after)
 
 
 class DefaultDeviceIsRealTests(unittest.TestCase):

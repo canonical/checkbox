@@ -1,0 +1,81 @@
+id: sutton-bmc/inband-collect
+unit: job
+plugin: shell
+user: root
+category_id: in-band-ipmi
+summary: Collect local BMC information via IPMI
+purpose: |
+  Capture firmware, IPv4 network, sensor and System Event Log (SEL) reports
+  using FreeIPMI and /dev/ipmi0. Rerun this job to refresh the snapshot.
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: |
+  LC_ALL=C bmc_inband.py collect "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
+---
+id: sutton-bmc/firmware-network-display
+unit: job
+plugin: user-interact-verify
+category_id: in-band-ipmi
+summary: Verify firmware and network information against the BMC Web UI
+purpose: Verify the BMC firmware revision and IPv4 management settings.
+steps: |
+  1. Open Firmware Information on the BMC Dashboard. Compare the BMC
+     firmware revision, not the host BIOS version. The auxiliary revision
+     is vendor-specific and is shown separately, not as a patch number.
+  2. Under Network Information, match the interface by MAC address.
+     Compare its IPv4 mode and address.
+verification: |
+  Pass if the firmware revision, MAC address, IPv4 mode and address agree.
+  Fail for missing required values or unexplained differences. Record
+  both values in the Checkbox comment.
+depends:
+  - sutton-bmc/inband-collect
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: |
+  bmc_inband.py firmware-network "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
+---
+id: sutton-bmc/sensor-monitoring
+unit: job
+plugin: user-interact-verify
+category_id: in-band-ipmi
+summary: Verify sensor monitoring against the BMC Web UI
+purpose: Verify that IPMI and the BMC Web UI report the same sensor readings.
+steps: |
+  1. Open Sensor Monitoring in the BMC Web UI and wait for a refresh.
+  2. Match sensors by name. Compare temperatures, fan speeds and units.
+     Check zero or N/A readings against installed hardware and sensor state.
+verification: |
+  Pass if supported sensors agree, allowing for changes since collection.
+  If readings differ, refresh the snapshot and compare again. Fail for
+  missing sensors or persistent unexplained differences. Record the sensor
+  name and both readings in the Checkbox comment.
+depends:
+  - sutton-bmc/inband-collect
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: |
+  bmc_inband.py sensors "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
+---
+id: sutton-bmc/event-log
+unit: job
+plugin: user-interact-verify
+category_id: in-band-ipmi
+summary: Verify IPMI Event Log usage against the BMC Web UI
+purpose: Verify how much of the System Event Log each sensor occupies.
+steps: |
+  1. Open the event log usage chart in the BMC Web UI. Compare each
+     sensor's percentage and Free Space with the snapshot.
+  2. For differences, open Logs & Reports > IPMI Event Log and check for
+     records added since collection. Do not clear the log.
+verification: |
+  Pass if the percentages agree after accounting for rounding and new
+  events. Unnamed groups records without a sensor name. An empty log
+  shows 100% free space. Fail if the usage cannot be calculated or an
+  unexplained difference remains. Record both percentages in a comment.
+depends:
+  - sutton-bmc/inband-collect
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: |
+  bmc_inband.py event-log "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"

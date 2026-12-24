@@ -1,0 +1,9 @@
+id: sutton-bmc-test-plan
+unit: test plan
+name: Sutton BMC test plan
+description: Compare BMC information, sensor readings and the IPMI event log with the BMC Web UI.
+include:
+  - sutton-bmc/inband-collect
+  - sutton-bmc/firmware-network-display
+  - sutton-bmc/sensor-monitoring
+  - sutton-bmc/event-log

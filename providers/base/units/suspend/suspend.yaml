@@ -62,7 +62,9 @@ before:
   - suspend/suspend_advanced_auto
 estimated_duration: "1.2"
 summary: Verify that all the CPUs are online before suspending
-command: cpuinfo_resource.py > "$PLAINBOX_SESSION_SHARE"/cpuinfo_before_suspend
+command: |
+  snapshot="$PLAINBOX_SESSION_SHARE/cpu_online_before_suspend"
+  cat /sys/devices/system/cpu/online > "$snapshot" && test -s "$snapshot"
 ---
 plugin: shell
 category_id: com.canonical.plainbox::suspend
@@ -690,7 +692,9 @@ depends:
   - suspend/suspend_advanced_auto
   - suspend/cpu_before_suspend
 purpose: Verify that all CPUs are online after resuming.
-command: cpuinfo_resource.py | diff "$PLAINBOX_SESSION_SHARE"/cpuinfo_before_suspend -
+command: |
+  snapshot="$PLAINBOX_SESSION_SHARE/cpu_online_before_suspend"
+  test -s "$snapshot" && diff -u "$snapshot" /sys/devices/system/cpu/online
 summary: Ensure all CPUs are online post-resumption.
 ---
 plugin: shell
@@ -701,7 +705,9 @@ depends:
   - suspend/suspend_advanced_auto
   - suspend/cpu_before_suspend
 purpose: Verify that all CPUs are online after resuming.
-command: cpuinfo_resource.py | diff "$PLAINBOX_SESSION_SHARE"/cpuinfo_before_suspend -
+command: |
+  snapshot="$PLAINBOX_SESSION_SHARE/cpu_online_before_suspend"
+  test -s "$snapshot" && diff -u "$snapshot" /sys/devices/system/cpu/online
 summary: Ensure all CPUs are online post-resumption.
 ---
 plugin: shell

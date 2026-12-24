@@ -1,0 +1,33 @@
+{
+  // oldest Python still supported by the providers
+  "pythonVersion": "3.6",
+  // let every component import checkbox-support
+  // TODO: checkbox-ng should not be available for every provider
+  "extraPaths": ["checkbox-support", "checkbox-ng"],
+  // un-inferrable / unannotated is bad
+  "reportUnknownVariableType": "error",
+  // same here
+  "reportUnknownParameterType": "error",
+  // this is needed for gi imports
+  // missing modules are already catch-able with unit tests
+  "reportMissingModuleSource": "none",
+  // turning this off because it will keep asking you to decorate with @final
+  // which isn't supported in py3.6
+  "reportUnannotatedClassAttribute": false,
+  // this checks async calls that are never 'await'ed
+  "reportUnusedCoroutine": "error",
+  // don't use ALL_CAPS for non-constants
+  "reportConstantRedefinition": "warning",
+  // needed for things like parser.add_argument
+  // otherwise it will always want a "_ = ..." assignment
+  // which is unnecessary
+  "reportUnusedCallResult": false,
+  // this is technically catch-able with AI
+  // but let's statically check these
+  // because it's very easy to forget a space
+  // when implicitly concatenating strings
+  "reportImplicitStringConcatenation": "warning",
+  // block sibling imports
+  // used to prevent imports within the same providers/*/bin/
+  "reportImplicitRelativeImport": "error",
+}

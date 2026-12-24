@@ -15,7 +15,6 @@ from pathlib import Path
 from string import hexdigits
 from typing import Iterator, NamedTuple
 
-
 DEVICE = Path("/dev/ipmi0")
 DRIVER = ("--driver-type=OPENIPMI", f"--driver-device={DEVICE}")
 REPORTS = ("firmware-network", "sensors", "event-log")
@@ -23,16 +22,6 @@ REPORTS = ("firmware-network", "sensors", "event-log")
 
 class ExitCode(IntEnum):
     CANCELLED = 130
-
-
-class LanChannel(NamedTuple):
-    ipv4: "dict[str, str]"
-    ipv6: "dict[str, str]"
-
-
-class IPv6Fields(NamedTuple):
-    mode: str
-    addresses: "tuple[ipaddress.IPv6Address, ...]"
 
 
 def fields(text: str) -> "dict[str, str]":
@@ -73,103 +62,51 @@ def read_firmware() -> str:
     return "Firmware Information\n" + format_fields(items)
 
 
-def address(
-    value: "str | None", version: int
-) -> "ipaddress.IPv4Address | ipaddress.IPv6Address | None":
+def ipv4_address(value: "str | None") -> "ipaddress.IPv4Address | None":
     if value is None:
         return None
     try:
-        ip = ipaddress.ip_address(value)
+        ip = ipaddress.IPv4Address(value)
     except ValueError:
         return None
-    return ip if ip.version == version and not ip.is_unspecified else None
+    return None if ip.is_unspecified else ip
 
 
-def lan_channels(text: str) -> "dict[str, LanChannel]":
-    channels: "dict[str, LanChannel]" = {}
+def lan_channels(text: str) -> "dict[str, dict[str, str]]":
+    channels: "dict[str, dict[str, str]]" = {}
     section = None
     for line in text.splitlines():
         line = line.strip()
-        if line.lower().startswith(("section ", "endsection")):
+        lower = line.lower()
+        if lower.startswith(("section ", "endsection")):
+            name, _, channel = lower.partition("_channel_")
             section = None
-            name, _, channel = line.lower().partition("_channel_")
-            if name in ("section lan_conf", "section lan6_conf"):
-                lan = channels.setdefault(
-                    channel or "default", LanChannel({}, {})
-                )
-                section = lan.ipv6 if name == "section lan6_conf" else lan.ipv4
-        elif section is not None:
-            # FreeIPMI marks read-only IPv6 attributes with a double hash.
-            if line.startswith("##") and line[2:].lstrip().lower().startswith(
-                "ipv6_"
-            ):
-                line = line[2:].lstrip()
+            if name == "section lan_conf":
+                section = channels.setdefault(channel or "default", {})
+        elif section is not None and not line.startswith("#"):
             parts = line.split(maxsplit=1)
-            if len(parts) == 2 and not line.startswith("#"):
+            if len(parts) == 2:
                 section[parts[0].lower()] = parts[1]
     return channels
 
 
-def ipv6_fields(config: "dict[str, str]") -> IPv6Fields:
-    addresses: "dict[ipaddress.IPv6Address, None]" = {}
-    modes: "set[str]" = set()
-    unassigned: "set[str]" = set()
-    for key, value in config.items():
-        prefix, sep, suffix = key.partition("_address")
-        if not sep or prefix not in ("ipv6_static", "ipv6_dynamic"):
-            continue
-        if suffix and not (suffix.startswith("_") and suffix[1:].isdigit()):
-            continue
-        base = prefix + sep
-        if prefix == "ipv6_static":
-            if config.get(f"{base}_enable{suffix}") == "No":
-                continue
-            mode = "Static"
-        else:
-            source = config.get(f"{base}_source_type{suffix}", "")
-            mode = {"DHCPv6": "DHCP", "SLAAC": "SLAAC"}.get(source, "")
-            # The dashboard shows a configured source even without a lease.
-            if value == "::" and mode:
-                unassigned.add(mode)
-        if config.get(f"{base}_status{suffix}") == "Disabled":
-            continue
-        ip = address(value, 6)
-        if isinstance(ip, ipaddress.IPv6Address):
-            addresses[ip] = None
-            if mode:
-                modes.add(mode)
-    enabled = config.get("ipv6_ipv4_addressing_enables")
-    if (
-        not addresses
-        and len(unassigned) == 1
-        and enabled in ("IPv6_and_IPv4", "IPv6_Only")
-    ):
-        return IPv6Fields(next(iter(unassigned)), ())
-    return IPv6Fields(", ".join(sorted(modes)), tuple(addresses))
-
-
-def lan_report(ipv4: str, ipv6: str) -> str:
-    channels = lan_channels(ipv4 + "\n" + ipv6)
+def lan_report(ipv4: str) -> str:
+    channels = lan_channels(ipv4)
     lines = ["Network Information"]
     complete = False
-    for channel, (v4, v6) in channels.items():
+    for channel, v4 in channels.items():
         if len(channels) > 1:
             lines.append(f"  LAN interface {channel}")
         mac = v4.get("mac_address", "").upper().replace("-", ":")
         octets = mac.split(":")
-        valid_mac = (
-            len(octets) == 6
-            and all(
-                len(part) == 2 and all(c in hexdigits for c in part)
-                for part in octets
-            )
-            and not int(octets[0], 16) & 1
-            and mac != "00:00:00:00:00:00"
+        valid_mac = len(octets) == 6 and all(
+            len(part) == 2 and all(c in hexdigits for c in part)
+            for part in octets
         )
         source = v4.get("ip_address_source", "")
         if source.lower() == "use_dhcp":
             source = "DHCP"
-        ip = address(v4.get("ip_address"), 4)
+        ip = ipv4_address(v4.get("ip_address"))
         # Syntactically valid multicast and broadcast addresses cannot
         # identify the management interface itself.
         if (
@@ -180,18 +117,12 @@ def lan_report(ipv4: str, ipv6: str) -> str:
             and int(ip) != 0xFFFFFFFF
         ):
             complete = True
-        mode, addresses = ipv6_fields(v6)
-        ipv6_text = ", ".join(map(str, addresses))
-        if mode and not addresses:
-            ipv6_text = "::"
         lines.append(
             format_fields(
                 [
                     ("MAC Address", mac),
                     ("V4 Network Mode", source),
                     ("IPv4 Address", str(ip) if ip else ""),
-                    ("V6 Network Mode", mode),
-                    ("IPv6 Address", ipv6_text),
                 ]
             )
         )
@@ -201,16 +132,12 @@ def lan_report(ipv4: str, ipv6: str) -> str:
 
 
 def read_bmc_lan_config() -> str:
-    command = ["ipmi-config", *DRIVER, "--checkout"]
     ipv4 = subprocess.check_output(
-        [*command, "--section=Lan_Conf"], universal_newlines=True, timeout=240
-    )
-    ipv6 = subprocess.check_output(
-        [*command, "--verbose", "--section=Lan6_Conf"],
+        ["ipmi-config", *DRIVER, "--checkout", "--section=Lan_Conf"],
         universal_newlines=True,
         timeout=240,
     )
-    return lan_report(ipv4, ipv6)
+    return lan_report(ipv4)
 
 
 def csv_records(
@@ -338,8 +265,8 @@ class BMCArguments(NamedTuple):
 
 def parse_args(argv: "list[str] | None") -> BMCArguments:
     parser = argparse.ArgumentParser(description=__doc__)
-    _ = parser.add_argument("action", choices=("collect", *REPORTS))
-    _ = parser.add_argument("snapshot", type=Path)
+    parser.add_argument("action", choices=("collect", *REPORTS))
+    parser.add_argument("snapshot", type=Path)
     args = parser.parse_args(argv)
     return BMCArguments(args.action, args.snapshot)
 

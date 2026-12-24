@@ -5,7 +5,7 @@ user: root
 category_id: in-band-ipmi
 summary: Collect local BMC information via IPMI
 purpose: |
-  Capture firmware, network, sensor and System Event Log (SEL) reports
+  Capture firmware, IPv4 network, sensor and System Event Log (SEL) reports
   using FreeIPMI and /dev/ipmi0. Rerun this job to refresh the snapshot.
 environ:
   - PLAINBOX_SESSION_SHARE
@@ -14,19 +14,18 @@ command: |
 ---
 id: sutton-bmc/firmware-network-display
 unit: job
-plugin: user-verify
+plugin: user-interact-verify
 category_id: in-band-ipmi
 summary: Verify firmware and network information against the BMC Web UI
-purpose: Verify the BMC firmware revision and management network settings.
+purpose: Verify the BMC firmware revision and IPv4 management settings.
 steps: |
   1. Open Firmware Information on the BMC Dashboard. Compare the BMC
      firmware revision, not the host BIOS version. The auxiliary revision
      is vendor-specific and is shown separately, not as a patch number.
   2. Under Network Information, match the interface by MAC address.
-     Compare its IPv4 mode and address, then IPv6 details if available.
-     An IPv6 address of :: means no address is assigned.
+     Compare its IPv4 mode and address.
 verification: |
-  Pass if the firmware revision and management interface settings agree.
+  Pass if the firmware revision, MAC address, IPv4 mode and address agree.
   Fail for missing required values or unexplained differences. Record
   both values in the Checkbox comment.
 depends:
@@ -38,7 +37,7 @@ command: |
 ---
 id: sutton-bmc/sensor-monitoring
 unit: job
-plugin: user-verify
+plugin: user-interact-verify
 category_id: in-band-ipmi
 summary: Verify sensor monitoring against the BMC Web UI
 purpose: Verify that IPMI and the BMC Web UI report the same sensor readings.
@@ -60,7 +59,7 @@ command: |
 ---
 id: sutton-bmc/event-log
 unit: job
-plugin: user-verify
+plugin: user-interact-verify
 category_id: in-band-ipmi
 summary: Verify IPMI Event Log usage against the BMC Web UI
 purpose: Verify how much of the System Event Log each sensor occupies.

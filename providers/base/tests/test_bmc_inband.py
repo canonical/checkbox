@@ -9,7 +9,6 @@ from unittest.mock import patch
 
 import bmc_inband as bmc
 
-
 FIRMWARE = """Firmware Revision : 1.00
 Auxiliary Firmware Revision Information : 00000011h
 Manufacturer ID : Reserved (0)
@@ -19,13 +18,6 @@ IPV4 = """Section Lan_Conf_Channel_7
   MAC_Address 00:11:22:33:44:55
   IP_Address_Source Use_DHCP
   IP_Address 192.0.2.10
-EndSection
-"""
-IPV6 = """Section Lan6_Conf_Channel_7
-  IPv6_IPv4_Addressing_Enables IPv6_and_IPv4
-  ## IPv6_Dynamic_Address_Source_Type_0 DHCPv6
-  ## IPv6_Dynamic_Address_0 ::
-  ## IPv6_Dynamic_Address_Status_0 Disabled
 EndSection
 """
 SENSORS = """ID,Name,Type,Reading,Units,Event
@@ -38,7 +30,7 @@ EVENTS = "ID,Date,Time,Name,Type,Event\n1,Jan-01-2012,00:00:33,N/A,Fan,OK\n"
 
 class TestBMCInband(unittest.TestCase):
     def test_collect_once_and_display_without_hardware(self) -> None:
-        replies = [FIRMWARE, IPV4, IPV6, SENSORS, CAPACITY, EVENTS]
+        replies = [FIRMWARE, IPV4, SENSORS, CAPACITY, EVENTS]
         with TemporaryDirectory() as directory:
             path = str(Path(directory) / "snapshot.json")
             with patch.object(
@@ -59,23 +51,22 @@ class TestBMCInband(unittest.TestCase):
                 [
                     "bmc-info",
                     "ipmi-config",
-                    "ipmi-config",
                     "ipmi-sensors",
                     "ipmi-sel",
                     "ipmi-sel",
                 ],
             )
-            self.assertNotIn("--verbose", commands[1])
-            self.assertIn("--verbose", commands[2])
-            self.assertIn("--comma-separated-output", commands[3])
-            self.assertIn("--output-event-bitmask", commands[3])
+            self.assertIn("--section=Lan_Conf", commands[1])
+            self.assertIn("--comma-separated-output", commands[2])
+            self.assertIn("--output-event-bitmask", commands[2])
             text = output.getvalue()
             self.assertIn("1.00", text)
             self.assertIn("00000011h", text)
             self.assertNotIn("1.00.17", text)
             self.assertIn("192.0.2.10", text)
             self.assertIn("DHCP", text)
-            self.assertIn("::", text)
+            self.assertNotIn("IPv6 Address", text)
+            self.assertNotIn("V6 Network Mode", text)
             self.assertIn("0 Rpm", text)
             self.assertIn("0x0010", text)
             self.assertIn("Unnamed(50.00%)\nFree Space (50.00%)", text)
@@ -91,7 +82,6 @@ class TestBMCInband(unittest.TestCase):
                 side_effect=[
                     FIRMWARE,
                     IPV4,
-                    IPV6,
                     subprocess.CalledProcessError(1, "ipmi-sensors"),
                 ],
             ), self.assertRaises(
@@ -127,48 +117,43 @@ State,other,nothexh,8,N/A,State,N/A
                 CAPACITY.replace("16 bytes", "65535 bytes"), EVENTS
             )
 
-    def test_address_family_and_unassigned_addresses(self) -> None:
+    def test_ipv4_address_validation(self) -> None:
         self.assertEqual(
-            bmc.address("192.0.2.1", 4), ipaddress.ip_address("192.0.2.1")
+            bmc.ipv4_address("192.0.2.1"), ipaddress.IPv4Address("192.0.2.1")
         )
         for value in (None, "invalid", "::", "0.0.0.0", "2001:db8::1"):
-            self.assertIsNone(bmc.address(value, 4))
+            self.assertIsNone(bmc.ipv4_address(value))
         with self.assertRaises(ValueError):
-            _ = bmc.lan_report(IPV4.replace("192.0.2.10", "0.0.0.0"), IPV6)
+            _ = bmc.lan_report(IPV4.replace("192.0.2.10", "0.0.0.0"))
 
-    def test_ipv6_keeps_unique_addresses_in_source_order(self) -> None:
-        ipv6 = """Section Lan6_Conf_Channel_7
-IPv6_Static_Address_0 2001:db8::2
-IPv6_Static_Address_1 2001:0db8::2
-IPv6_Static_Address_2 2001:db8::1
+    def test_mac_format_and_normalization(self) -> None:
+        original = "00:11:22:33:44:55"
+        for mac in (
+            "00:00:00:00:00:00",
+            "01:11:22:33:44:55",
+            "aa-bb-cc-dd-ee-ff",
+        ):
+            text = bmc.lan_report(IPV4.replace(original, mac))
+            self.assertIn(mac.upper().replace("-", ":"), text)
+        for mac in ("00:11:22", "00:11:22:33:44:GG"):
+            with self.assertRaisesRegex(ValueError, "No usable BMC LAN"):
+                _ = bmc.lan_report(IPV4.replace(original, mac))
+
+    def test_channels_use_real_ids_and_ignore_other_sections(self) -> None:
+        config = IPV4 + """Section Lan_Conf_Channel_3
+MAC_Address 00:11:22:33:44:66
+IP_Address_Source Static
+IP_Address 192.0.2.30
+EndSection
+Section Other_Channel_3
+IP_Address 192.0.2.99
 EndSection
 """
-        config = bmc.lan_channels(ipv6)["7"].ipv6
-        self.assertEqual(
-            bmc.ipv6_fields(config).addresses,
-            (
-                ipaddress.IPv6Address("2001:db8::2"),
-                ipaddress.IPv6Address("2001:db8::1"),
-            ),
-        )
-        self.assertIn("2001:db8::2, 2001:db8::1", bmc.lan_report(IPV4, ipv6))
-
-    def test_dhcp_without_lease_has_no_assigned_address(self) -> None:
-        config = bmc.lan_channels(IPV6)["7"].ipv6
-        self.assertEqual(bmc.ipv6_fields(config).addresses, ())
-        self.assertIn("::", bmc.lan_report(IPV4, IPV6))
-
-    def test_channels_use_real_ids_and_ignore_disabled_addresses(self) -> None:
-        ipv6 = IPV6.replace("::", "2001:db8::7").replace("Disabled", "Active")
-        ipv6 += """Section Lan6_Conf_Channel_3
-IPv6_Static_Address_Enable_0 No
-IPv6_Static_Address_0 2001:db8::3
-EndSection
-"""
-        text = bmc.lan_report(IPV4, ipv6)
-        self.assertIn("LAN interface 7", text)
-        self.assertIn("2001:db8::7", text)
-        self.assertNotIn("2001:db8::3", text)
+        first, second = bmc.lan_report(config).split("LAN interface 3")
+        self.assertIn("LAN interface 7", first)
+        self.assertIn("192.0.2.10", first)
+        self.assertIn("192.0.2.30", second)
+        self.assertIn("Static", second)
 
     def test_invalid_revision_is_not_a_successful_snapshot(self) -> None:
         with patch(

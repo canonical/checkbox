@@ -1,0 +1,159 @@
+{
+  // oldest Python still supported by the providers
+  "pythonVersion": "3.6",
+  // let every component import checkbox_support from the source tree.
+  // checkbox_ng/plainbox is deliberately left out so providers can't
+  // import it
+  "extraPaths": ["checkbox-support"],
+  // each provider's bin/ should only be imported by its test/
+  // this blocks imports between scripts in bin/ and cross-providers imports
+  "executionEnvironments": [
+    {
+      // rooting here lets checkbox-ng resolve its own plainbox and
+      // checkbox_ng packages
+      "root": "checkbox-ng",
+      "extraPaths": ["checkbox-support"]
+    },
+    {
+      // manage.py builds the provider with plainbox.provider_manager
+      "root": "contrib/checkbox-ce-oem/checkbox-provider-ce-oem/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "contrib/checkbox-dss-validation/checkbox-provider-dss/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "contrib/checkbox-oem/checkbox-provider-oem/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "contrib/pc-sanity/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/base/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/certification-client/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/certification-server/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/docker/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/genio/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/gpgpu/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/iiotg/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/resource/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/sru/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/tpm2/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      "root": "providers/tutorial/manage.py",
+      "extraPaths": ["checkbox-support", "checkbox-ng"]
+    },
+    {
+      // extraPaths here replaces the top-level one, so repeat
+      // checkbox-support
+      "root": "providers/base/tests",
+      "extraPaths": ["checkbox-support", "providers/base/bin"]
+    },
+    {
+      "root": "providers/genio/tests",
+      "extraPaths": ["checkbox-support", "providers/genio/bin"]
+    },
+    {
+      "root": "providers/gpgpu/tests",
+      "extraPaths": ["checkbox-support", "providers/gpgpu/bin"]
+    },
+    {
+      "root": "providers/resource/tests",
+      "extraPaths": [
+        "checkbox-support",
+        "providers/resource/bin"
+      ]
+    },
+    {
+      "root": "providers/sru/tests",
+      "extraPaths": ["checkbox-support", "providers/sru/bin"]
+    },
+    {
+      "root": "providers/tpm2/tests",
+      "extraPaths": ["checkbox-support", "providers/tpm2/bin"]
+    },
+    {
+      "root": "providers/tutorial/tests",
+      "extraPaths": [
+        "checkbox-support",
+        "providers/tutorial/bin"
+      ]
+    },
+    {
+      "root": "contrib/pc-sanity/tests",
+      "extraPaths": [
+        "checkbox-support",
+        "contrib/pc-sanity/bin"
+      ]
+    },
+    {
+      "root": "contrib/checkbox-ce-oem/checkbox-provider-ce-oem/tests",
+      "extraPaths": [
+        "checkbox-support",
+        "contrib/checkbox-ce-oem/checkbox-provider-ce-oem/bin"
+      ]
+    },
+    {
+      "root": "contrib/checkbox-dss-validation/checkbox-provider-dss/tests",
+      "extraPaths": [
+        "checkbox-support",
+        "contrib/checkbox-dss-validation/checkbox-provider-dss/bin"
+      ]
+    }
+  ],
+  // un-inferrable / unannotated is bad
+  "reportUnknownVariableType": "error",
+  // same here
+  "reportUnknownParameterType": "error",
+  // this is needed for gi imports
+  // missing modules are already catch-able with unit tests
+  "reportMissingModuleSource": "none",
+  // turning this off because it will keep asking you to decorate with @final
+  // which isn't supported in py3.6
+  "reportUnannotatedClassAttribute": false,
+  // this checks async calls that are never 'await'ed
+  "reportUnusedCoroutine": "error",
+  // don't use ALL_CAPS for non-constants
+  "reportConstantRedefinition": "warning",
+  // needed for things like parser.add_argument
+  // otherwise it will always want a "_ = ..." assignment
+  // which is unnecessary
+  "reportUnusedCallResult": false,
+  // this is technically catch-able with AI
+  // but let's statically check these
+  // because it's very easy to forget a space
+  // when implicitly concatenating strings
+  "reportImplicitStringConcatenation": "warning",
+}

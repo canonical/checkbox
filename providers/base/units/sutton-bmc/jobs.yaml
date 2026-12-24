@@ -1,0 +1,767 @@
+plugin: shell
+category_id: info
+id: sutton-bmc/credentials
+summary: Enter BMC credentials for the information checks
+purpose: |
+  Collect BMC access details and pin its presented TLS certificate
+  fingerprint for Dashboard, Sensor, and Inventory. Success means
+  valid input and a fingerprint were saved, not that BMC authentication
+  or the certificate's identity was independently verified.
+steps: |
+  1. Start the job and enter the BMC IP, username, and password, each on
+     its own line. The password may be echoed in the Checkbox terminal.
+  2. The job displays and saves the BMC's presented SHA-256 certificate
+     fingerprint without asking for more input. This trusts the first
+     connection; it cannot detect an impersonator on that connection.
+     The job does not send the password to the BMC during this check.
+  3. The four values are kept in the current user's private runtime
+     directory for up to two hours and removed after Inventory runs.
+     Rerun this job if they expire or a later job reports them missing.
+command: bmc_cli.py credentials --password-stdin --tls-name megarac.com
+---
+plugin: user-interact-verify
+category_id: info
+id: sutton-bmc/dashboard
+after:
+  - sutton-bmc/credentials
+requires:
+  - package.name == 'freeipmi-tools'
+  - package.name == 'freeipmi-common'
+  - package.name == 'libfreeipmi17'
+  - package.name == 'libipmiconsole2'
+  - package.name == 'libipmidetect0'
+command: bmc_cli.py dashboard --saved-credentials --tls-name megarac.com
+summary: Compare Dashboard summaries with system details
+purpose: Check Dashboard information against the current system and BMC detail pages.
+steps: |
+  1. Run the credentials job first, then start this job. It uses the
+     saved IP, username, password, and pinned fingerprint without
+     prompting again; rerun the credentials job if they are missing
+     or expired.
+  2. In a supported browser, sign in to the BMC web interface using
+     authorized credentials and open the Dashboard. Record the firmware
+     version, network information, sensor summary, and event summary.
+  3. Compare the job's output and sensor summary with the Sensor page;
+     compare the event summary with the IPMI Event Log details and
+     firmware baseline.
+verification: |
+  Dashboard information agrees with the firmware baseline, Sensor page,
+  and event-log details for the system under test. Missing firmware build
+  time is acceptable; an IPMI LAN query failure is acceptable only if
+  Redfish supplies the required network information. Do not mark the
+  test as passed if the command fails.
+---
+plugin: user-interact-verify
+category_id: info
+id: sutton-bmc/sensors
+after:
+  - sutton-bmc/dashboard
+requires:
+  - package.name == 'freeipmi-tools'
+  - package.name == 'freeipmi-common'
+  - package.name == 'libfreeipmi17'
+  - package.name == 'libipmiconsole2'
+  - package.name == 'libipmidetect0'
+command: bmc_cli.py sensor --saved-credentials
+summary: Check supported sensors under load and at idle
+purpose: 'Priority: P2. Test only platform-supported sensors.'
+steps: |
+  1. Open the Sensor page and start this job after the credentials job.
+     It requires the four saved values without prompting again;
+     FreeIPMI does not use the TLS fingerprint.
+  2. While the host runs com.canonical.certification::stress/memory_stress_ng,
+     record the available sensor names, units, states, readings, and thresholds.
+  3. Stop the workload, confirm the host is idle, and record the same
+     information again.
+  4. Match the same components at comparable sampling times and compare
+     readings using only approved tolerances.
+verification: |
+  Supported sensors correspond to the correct host components and
+  report plausible readings and states. Do not mark the test as passed
+  if the command fails.
+---
+plugin: user-interact-verify
+category_id: info
+id: sutton-bmc/inventory
+after:
+  - sutton-bmc/sensors
+requires:
+  - package.name == 'freeipmi-tools'
+  - package.name == 'freeipmi-common'
+  - package.name == 'libfreeipmi17'
+  - package.name == 'libipmiconsole2'
+  - package.name == 'libipmidetect0'
+command: bmc_cli.py inventory --saved-credentials --tls-name megarac.com
+summary: Compare BMC System Inventory with installed hardware
+purpose: 'Priority: P2. Available fields depend on platform support.'
+steps: |
+  1. Start this job after the Sensor job. It uses the saved IP,
+     username, password, and pinned fingerprint without prompting
+     again and then removes them, even on failure. Rerun the
+     credentials job before repeating any of these checks.
+  2. Open System Inventory and inspect System, Processor, Memory
+     Controller, Baseboard, Power, Thermal, PCIE Function, and Storage.
+  3. Compare the job output, identities, capacities, and counts with
+     the BIOS, actual hardware configuration, and output of lscpu,
+     sudo dmidecode, lspci -nn, and lsblk on the host.
+verification: |
+  Required host information matches the configuration under test.
+  Do not mark the test as passed if the command fails.
+---
+plugin: manual
+category_id: documentation
+id: sutton-bmc/user_guide
+summary: Open the installed ThinkStation BMC user guide
+purpose: 'Priority: P1. Test the production Ubuntu image.'
+steps: |
+  1. Sign in as a newly created standard Ubuntu user.
+  2. Follow the access path in the release documentation to find
+     the ThinkStation BMC user guide installed in the image.
+  3. Open it with the normal document viewer. Check that its edition
+     and content match the approved image baseline and are readable.
+verification: |
+  The correct BMC guide can be found and read without searching
+  the web.
+---
+plugin: manual
+category_id: installation
+id: sutton-bmc/local_install
+summary: Install Ubuntu using a local GPU display
+purpose: 'Priority: P1. Repeat for each approved Intel, AMD, or NVIDIA display path.'
+steps: |
+  1. Boot approved local installation media using the selected GPU output.
+  2. Check that the bootloader and installer screens display correctly.
+  3. Install Ubuntu using a physical keyboard and mouse.
+  4. Reboot from the installed disk, complete first-boot setup, and
+     log in to the desktop.
+verification: |
+  Installation, reboot, setup, and login succeed without a persistent
+  black screen or unusable keyboard or mouse input.
+---
+plugin: manual
+category_id: installation
+id: sutton-bmc/headless_usb_install
+summary: Install headless Ubuntu via KVM and a physical Live USB
+purpose: 'Priority: P1. Headless means no physical monitor, keyboard, or mouse.'
+steps: |
+  1. Open Remote Control, enter BIOS using authorized credentials,
+     and select Startup > Manufacturing Boot Options > USB HDD.
+  2. Set Devices > Video Setup > Primary Display to PCIe 8x slot (BMC),
+     then Save & Exit.
+  3. Disconnect the host's physical monitors, keyboards, and mice.
+     Insert the Ubuntu Live USB.
+  4. Launch H5Viewer from Remote Control. Install Ubuntu, reboot from
+     the installed disk, finish first-boot setup, and log in through KVM.
+verification: |
+  Bootloader, installer, and first-login screens are visible and usable
+  with virtual input alone; installation succeeds without an
+  unrecoverable black screen.
+---
+plugin: manual
+category_id: installation
+id: sutton-bmc/remote_image_install
+summary: Install headless Ubuntu from a remote ISO
+purpose: |
+  Priority: P1. Repeat for each approved NFS, CIFS, or HTTPS share type.
+  Use HTTP only on an explicitly approved isolated lab network.
+steps: |
+  1. Configure the approved share type, test server, and image path in
+     Image Redirection > Media Redirection General Settings.
+  2. Select the ISO in Remote Images and start redirection. Confirm
+     the image in Active Redirections.
+  3. Disconnect the host's physical monitors, keyboards, and mice.
+  4. Through KVM, boot from the image, install Ubuntu, reboot from the
+     installed disk, complete first-boot setup, and log in.
+  5. Record results separately for every approved share type.
+verification: |
+  The selected remote image is available as bootable media and the
+  full headless installation completes successfully.
+---
+plugin: manual
+category_id: installation
+id: sutton-bmc/local_image_install
+summary: Install headless Ubuntu from a BMC-local image
+purpose: |
+  Priority: P2. Only applicable with approved BMC microSD storage
+  and a supported installation image meeting the guide's requirements.
+  Otherwise mark N/A and document why.
+steps: |
+  1. Record the approved image provisioning method and checksum.
+  2. Select the image in Image Redirection > Local Images and start
+     redirection; check image and status in Active Redirections.
+  3. Disconnect the host's physical monitors, keyboards, and mice.
+  4. Install Ubuntu, reboot from the installed disk, complete
+     first-boot setup, and log in entirely through KVM.
+verification: |
+  An applicable, supported BMC-local image enables installation
+  and first login.
+---
+plugin: manual
+category_id: installation
+id: sutton-bmc/redirected_media
+summary: Read and safely remove redirected installation media
+purpose: 'Priority: P1. Repeat for all approved installation-media redirection paths.'
+steps: |
+  1. Run lsblk before redirection and record the output.
+  2. Start the selected redirection and check Active Redirections.
+  3. Run lsblk -o NAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINTS to identify
+     the newly added device.
+  4. Read a known file via the desktop or a read-only mount.
+  5. Unmount or eject the media in Ubuntu, stop redirection, and
+     check the device state again.
+verification: |
+  Ubuntu detects and reads the selected image, and Active Redirections
+  identifies the image in use. Media is safely removed.
+---
+plugin: manual
+category_id: installation
+id: sutton-bmc/kvm_install_recovery
+summary: Recover an installation after KVM video interruption
+purpose: 'Priority: P1. Repeat for all headless installation configurations.'
+steps: |
+  1. Start installing Ubuntu through KVM.
+  2. At a safe stage, interrupt only the KVM video session. Use Stop
+     KVM only if it leaves installation media attached.
+  3. Relaunch KVM and resume keyboard and mouse input.
+  4. If the media detached, reattach the same image and follow the
+     installer's supported recovery procedure; restart only if necessary.
+  5. Complete installation and first login.
+verification: |
+  After a video-only interruption, installation continues on
+  reconnection without unrecoverable video or input failure.
+---
+plugin: manual
+category_id: installation
+id: sutton-bmc/boot_without_media
+summary: Boot installed Ubuntu without redirected media
+purpose: 'Priority: P1. Repeat for every successful remote installation path.'
+steps: |
+  1. Safely stop installation-media redirection.
+  2. Select the Ubuntu installation disk as boot device.
+  3. Reboot through KVM, observe boot and login, and log in.
+  4. Check /etc/os-release for the installed distribution and version.
+verification: |
+  Ubuntu boots from the installed disk without the client ISO,
+  BMC-local image, or remote share, and KVM shows a usable login
+  screen or desktop.
+---
+plugin: manual
+category_id: graphics
+id: sutton-bmc/gpu_drivers
+summary: Check GPU drivers and local desktop usability
+purpose: |
+  Priority: P1. Repeat for approved Intel, AMD, and NVIDIA models and
+  outputs; test single-GPU and multi-GPU configurations separately.
+steps: |
+  1. Run lspci -nnk and record device, driver, and Xorg or Wayland
+     session type.
+  2. Compare each GPU's driver (such as i915, xe, amdgpu, or nvidia)
+     with the approved release-image configuration.
+  3. Log in using the selected local display output. Open apps,
+     type, move windows, and play the approved sample video.
+verification: |
+  Drivers match the hardware and approved image; the desktop is
+  usable without persistent black screens, corruption, flicker,
+  or frozen output.
+---
+plugin: manual
+category_id: graphics
+id: sutton-bmc/mirror_displays
+summary: Check Mirror mode on multiple local displays
+purpose: |
+  Priority: P1. Requires two supported monitors, an approved GPU
+  combination, the production desktop, and a common supported mode.
+  Repeat for approved Intel, AMD, and NVIDIA multi-monitor topologies.
+steps: |
+  1. Connect the monitors according to the test topology and record
+     the output interfaces.
+  2. Select Mirror in Ubuntu Displays settings and confirm all
+     monitors show the same desktop.
+  3. Move windows and pointer, play video, and try approved modes.
+  4. Reboot and check behavior against release requirements.
+verification: |
+  All monitors mirror the desktop and remain usable without
+  visual corruption or frozen output.
+---
+plugin: manual
+category_id: graphics
+id: sutton-bmc/join_displays
+summary: Check Join mode on multiple local displays
+purpose: |
+  Priority: P1. Repeat for approved Intel, AMD, and NVIDIA
+  multi-monitor topologies.
+steps: |
+  1. Select Join in Ubuntu Displays settings; configure layout
+     and primary display.
+  2. Move pointer and windows across every monitor boundary,
+     maximize apps on each monitor, and play video.
+  3. Switch between approved modes; reboot and verify behavior
+     against release requirements.
+verification: |
+  The extended desktop matches the configured layout; windows and
+  pointer move across boundaries, and all monitors remain usable
+  without corruption or frozen output.
+---
+plugin: manual
+category_id: graphics
+id: sutton-bmc/graphics_test_selection
+summary: Review BMC graphics test selection and skip reasons
+purpose: |
+  Priority: P1. Applies to approved local GPU and headless BMC graphics
+  configurations. BMC-only 3D acceleration skipping remains for discussion.
+steps: |
+  1. Run glxgears on normal Intel, AMD, and NVIDIA display outputs
+     where applicable; this is not a complete graphics automation suite.
+  2. Confirm presence of ASPEED PCI device 1a03:2000.
+  3. Run applicable BMC 2D, display, and input tests.
+  4. Review the skip reason for each 3D test and every failure.
+verification: |
+  Normal GPU graphics tests retain their existing requirements.
+  Record an explicit reason for any proposed BMC-only 3D skip
+  based on ASPEED capability limitations; do not silently skip tests.
+---
+plugin: manual
+category_id: graphics
+id: sutton-bmc/ast_driver
+summary: Check the ASPEED ast driver in headless Ubuntu
+purpose: 'Priority: P1. Applies to systems with ASPEED PCI ID 1a03:2000.'
+steps: |
+  1. Boot Ubuntu and log in through KVM.
+  2. Run lspci -Dnnk -d 1a03:2000; record the kernel driver in use
+     and relevant kernel messages.
+  3. Check that the desktop is visible and usable through KVM.
+verification: |
+  The ASPEED display device is present and bound to ast; a built-in
+  driver is valid even when lsmod does not list a module.
+---
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/kvm_lifecycle
+summary: Check KVM across the host lifecycle
+purpose: |
+  Priority: P1. Repeat with the default supported browser and each
+  approved headless GPU and BIOS configuration.
+steps: |
+  1. Launch H5Viewer and power on the host.
+  2. Observe BIOS/POST, bootloader, Ubuntu boot, login, and desktop.
+  3. Shut down Ubuntu in an orderly way and check power state.
+  4. Power on again, reboot from Ubuntu, and observe recovery.
+verification: |
+  The selected KVM path allows BIOS, boot, login, and desktop
+  interaction; shutdown and reboot are observable when video is available.
+---
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/physical_keyboard
+summary: Check physical client keyboard input through KVM
+purpose: |
+  Priority: P1. Test required release layouts with matching host,
+  client, and Remote Session keyboard layouts.
+steps: |
+  1. In an editor, type letters, digits, and punctuation.
+  2. Test Shift, Backspace, Tab, Enter, arrows, and navigation keys.
+  3. Test required Ubuntu shortcuts (including copy/paste and Super);
+     use H5Viewer Send Keys for keys intercepted by the browser.
+  4. Hold and release modifiers, then type normally again.
+verification: |
+  Input and required shortcuts reach Ubuntu via the appropriate
+  KVM forwarding path; modifier keys do not remain stuck.
+---
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/virtual_keyboard
+summary: Check KVM virtual keys without host input devices
+purpose: |
+  Priority: P1. Test H5Viewer Send Keys on all target systems;
+  test a full soft keyboard only with an approved viewer that provides one.
+steps: |
+  1. Disconnect physical input devices from the host.
+  2. Use H5Viewer > Keyboard > Send Keys and control-key buttons
+     to send approved keys and modifiers.
+  3. If a full soft keyboard is required, use an approved viewer,
+     record its name, and test its keys.
+  4. Check host response and normal input after releasing keys.
+verification: |
+  Supported virtual keys reach Ubuntu without physical host input
+  devices and modifiers release cleanly.
+---
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/relative_mouse
+summary: Check relative mouse positioning through KVM
+purpose: |
+  Priority: P1. Linux relative positioning is the baseline; do not
+  assume absolute mode is required.
+steps: |
+  1. Select Relative Positioning (Linux), avoid conflicting session
+     changes, and click Save.
+  2. Check all screen edges, single- and double-click, right-click,
+     scrolling, and drag-and-drop.
+  3. Repeat with an approved resolution or KVM zoom change; use
+     documented cursor controls if needed.
+verification: |
+  Pointer actions reach intended host targets without drift or
+  misalignment preventing normal use under approved latency criteria.
+  A hidden client cursor alone is not a host-input failure.
+---
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/kvm_input_recovery
+summary: Check input after KVM session reconnection
+purpose: 'Priority: P1. Use the default supported client browser.'
+steps: |
+  1. Stop KVM and relaunch H5Viewer.
+  2. Close the viewer abruptly; wait for the platform's measured
+     cleanup interval and relaunch it.
+  3. If approved, briefly interrupt only the client's management
+     network connection, restore it, and reconnect.
+  4. Check desktop continuity, keyboard, mouse, and host uptime.
+verification: |
+  Input recovers within the agreed window without rebooting Ubuntu
+  solely to repair KVM.
+---
+plugin: manual
+category_id: in-band-ipmi
+id: sutton-bmc/freeipmi_tools
+summary: Check FreeIPMI tools in the production image
+purpose: 'Priority: P1. Test every target production Ubuntu image.'
+steps: |
+  1. Record image identity and run dpkg-query -W freeipmi-tools
+     to record the package version.
+  2. Run command -v for bmc-info, ipmi-sensors, ipmi-sel,
+     ipmi-fru, and ipmi-chassis and record the installed versions.
+verification: |
+  The release image includes freeipmi-tools and all five required
+  query commands.
+---
+plugin: user-interact-verify
+category_id: in-band-ipmi
+id: sutton-bmc/ipmi_queries
+user: root
+summary: Compare local sensor, SEL, and FRU results
+purpose: 'Priority: P1. Applies to platform-supported sensor, SEL, and FRU queries.'
+steps: |
+  1. Check the BMC web pages and hardware baseline for supported sensors,
+     event log and FRU devices on this platform.
+  2. Start this job. It samples local sensors every 60 seconds for
+     15 minutes (16 samples including both endpoints), and captures
+     SEL and FRU data at the beginning and end.
+  3. Review the ALERT and REVIEW readings, BMC-reported states and
+     thresholds, and the full session-share log against the BMC web
+     pages and hardware baseline.
+command: sutton_bmc_queries.py
+estimated_duration: '960'
+verification: |
+  All platform-supported local queries must succeed. Review sensor
+  ALERT values outside BMC thresholds or non-nominal states; REVIEW
+  marks missing thresholds or non-numeric readings, not an automatic
+  failure. Compare FRU identities and SEL events with the hardware
+  baseline and BMC web pages; an empty SEL can be valid. The tester
+  decides the outcome and must not pass a failed or incomplete query.
+---
+plugin: user-interact-verify
+category_id: in-band-ipmi
+id: sutton-bmc/ipmi_network_isolation
+group: sutton-bmc-ipmi-network-isolation
+user: root
+summary: Check in-band IPMI without BMC management network
+purpose: 'Priority: P1. Requires a supported in-band IPMI configuration.'
+steps: |
+  1. Use a web browser to confirm that the BMC is reachable and that
+     its information is displayed correctly.
+  2. Ensure you can restore the network manually if Checkbox is
+     interrupted. Isolate the BMC management network and confirm that
+     its web interface is no longer reachable.
+  3. Start the job to run local queries through /dev/ipmi0. On completion
+     or failure, restore the network in the next job immediately. If
+     Checkbox stops, restore it manually before running other tests.
+command: |
+  notify_restore() {
+    printf '%s\n' \
+      "ACTION REQUIRED: Restore BMC network access now." \
+      "Run the next BMC network restoration job to verify web access." \
+      "If Checkbox stops, restore manually before other tests." >&2
+  }
+  trap notify_restore EXIT
+  if ! test -c /dev/ipmi0; then
+    echo "/dev/ipmi0 is not a character device" >&2
+    exit 1
+  fi
+  for tool in bmc-info ipmi-sensors ipmi-sel ipmi-fru; do
+    printf '\n%s:\n' "$tool"
+    "$tool" --driver-type=OPENIPMI --driver-device=/dev/ipmi0 || exit 1
+  done
+  printf '\nipmi-chassis:\n'
+  ipmi-chassis --driver-type=OPENIPMI --driver-device=/dev/ipmi0 --get-status
+verification: |
+  Confirm independent evidence that the BMC management network was
+  unreachable during the queries while host and BMC stayed powered.
+  All platform-supported read-only queries must succeed locally via
+  /dev/ipmi0 without network credentials. Do not mark this job as
+  passed if isolation or local access cannot be confirmed. Restore
+  and verify web access in the following job regardless of this outcome.
+---
+plugin: manual
+category_id: in-band-ipmi
+id: sutton-bmc/ipmi_network_restoration
+group: sutton-bmc-ipmi-network-isolation
+after:
+  - sutton-bmc/ipmi_network_isolation
+summary: Restore BMC network and verify web access
+purpose: 'Priority: P1. Run even if the in-band IPMI query failed.'
+steps: |
+  1. Restore the BMC management network now, including any cables or
+     network settings changed for the isolation test.
+  2. From the same authorized browser used before isolation, open the
+     BMC web interface and sign in. Confirm the Dashboard is reachable
+     and compare its system identity, firmware, and sensor information
+     with the pre-isolation baseline.
+  3. If access fails, keep the host in a safe state and arrange
+     recovery; do not proceed with other tests until access is restored.
+verification: |
+  Authorized BMC web access works again and the displayed BMC
+  information agrees with the pre-isolation baseline. Do not mark this
+  job as passed until restoration and the web check both succeed.
+---
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/remote_power_on
+summary: Power on remotely from supported host off states
+purpose: |
+  Priority: P1. Repeat for approved off states with a powered,
+  reachable BMC.
+steps: |
+  1. Before starting this job, put the host in an approved off state.
+     Record evidence that it is off while the BMC remains reachable.
+  2. From the BMC, select Power ON Server in KVM or Power On in
+     Power Control. Confirm the action and record its time.
+  3. Observe Ubuntu boot and login through KVM. Record the time at
+     which the login screen appears and the BMC power state.
+  4. After logging in to Ubuntu, start this job to record the host
+     boot time and boot ID. Repeat and record results separately
+     for every applicable off state.
+command: |
+  printf 'Observation time: '
+  date -Is || exit 1
+  printf 'Ubuntu boot time: '
+  uptime -s || exit 1
+  printf 'Ubuntu boot ID: '
+  cat /proc/sys/kernel/random/boot_id
+verification: |
+  Confirm from the BMC and KVM evidence that the host was off,
+  powered on remotely, and reached the Ubuntu login screen within
+  the approved deadline. The BMC must report powered on, and the
+  recorded Ubuntu boot time must agree with the power-on event.
+  Do not mark the test as passed if any applicable off state fails.
+---
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/orderly_shutdown
+user: root
+summary: Shut down Ubuntu with BMC orderly shutdown
+purpose: 'Priority: P1. Requires support for orderly shutdown.'
+steps: |
+  1. Before starting this job, save work and record the current
+     boot ID from /proc/sys/kernel/random/boot_id and host state.
+  2. Select Orderly Shutdown in KVM. Observe Ubuntu shutdown,
+     confirm the host powers off, and record the BMC's Off state.
+  3. Power on the host again and confirm that Ubuntu boots normally.
+  4. Resume Checkbox and start this job to inspect the boot IDs
+     and journal entries from the previous boot.
+command: |
+  printf 'Current boot ID: '
+  cat /proc/sys/kernel/random/boot_id || exit 1
+  journalctl --list-boots --no-pager || exit 1
+  journalctl --boot=-1 --no-pager -n 100
+verification: |
+  Confirm that the previous boot ID matches the one recorded before
+  shutdown and the current boot ID is different. Review the previous
+  boot's journal for an orderly shutdown without a hang or errors.
+  The BMC must have reported Off, and Ubuntu must boot normally
+  afterward. Do not mark the test as passed if the evidence is missing.
+---
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/hard_reset
+user: root
+summary: Hard reset and recover Ubuntu
+purpose: 'Priority: P1. Requires support for hard reset.'
+steps: |
+  1. Before starting this job, record the BMC power state and boot ID
+     from /proc/sys/kernel/random/boot_id.
+  2. Select Reset Server in KVM or Hard Reset in Power Control,
+     confirm the action, and record its time.
+  3. Observe the reset, boot, and Ubuntu login through KVM. Record
+     whether the BMC reported any host power-off and its final state.
+  4. After logging in to Ubuntu, resume Checkbox and start this job
+     to collect the new boot ID, boot time, and current-boot errors.
+command: |
+  printf 'Observation time: '
+  date -Is || exit 1
+  printf 'Ubuntu boot time: '
+  uptime -s || exit 1
+  printf 'Ubuntu boot ID: '
+  cat /proc/sys/kernel/random/boot_id || exit 1
+  printf 'Current-boot errors:\n'
+  journalctl --boot=0 --no-pager -p err
+verification: |
+  Confirm from BMC and KVM evidence that a warm reset occurred without
+  powering off. The boot ID must differ from the recorded value, Ubuntu
+  must reach login within the approved deadline, and the BMC must report
+  powered on. Review the current-boot log for persistent boot or storage
+  errors; a clean, orderly OS shutdown is not required for a hard reset.
+---
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/power_cycle
+user: root
+summary: Power cycle and recover Ubuntu
+purpose: 'Priority: P1. Requires support for power cycling.'
+steps: |
+  1. Before starting this job, record the running state and boot ID
+     from /proc/sys/kernel/random/boot_id.
+  2. Select Power Cycle Server in KVM or Power Cycle in Power
+     Control, confirm the action, and record its time.
+  3. Observe the actual host power-off and power-on sequence,
+     Ubuntu boot, and login through KVM. Record the final BMC state.
+  4. After logging in to Ubuntu, resume Checkbox and start this job
+     to collect the new boot ID, boot time, and current-boot errors.
+command: |
+  printf 'Observation time: '
+  date -Is || exit 1
+  printf 'Ubuntu boot time: '
+  uptime -s || exit 1
+  printf 'Ubuntu boot ID: '
+  cat /proc/sys/kernel/random/boot_id || exit 1
+  printf 'Current-boot errors:\n'
+  journalctl --boot=0 --no-pager -p err
+verification: |
+  Confirm from BMC and KVM evidence that the host powered off and
+  back on, rather than performing a warm reset. The boot ID must
+  differ from the recorded value, Ubuntu must reach login, and the
+  BMC must report powered on. Review the current-boot log for
+  persistent boot or storage errors. A clean OS shutdown is not
+  required for a power cycle.
+---
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/hang_recovery
+user: root
+summary: Recover a hung host through the BMC
+purpose: |
+  Priority: P1. Use only approved lab fault scenarios and
+  platform-supported recovery actions.
+steps: |
+  1. Before starting this job, record the boot ID from
+     /proc/sys/kernel/random/boot_id and verify KVM and BMC
+     power-state access.
+  2. Induce an OS hang only by an approved lab procedure. Record
+     the method, confirm BMC reachability, and capture KVM output,
+     which may freeze while the host is hung.
+  3. Use Hard Reset or Power Cycle as required by the scenario.
+     Observe Ubuntu boot and login; verify KVM video and input recover.
+  4. Resume Checkbox and start this job to collect the new boot ID
+     and current-boot errors. Inspect any preserved previous-boot
+     logs and repeat for each approved fault and recovery combination.
+command: |
+  printf 'Observation time: '
+  date -Is || exit 1
+  printf 'Ubuntu boot time: '
+  uptime -s || exit 1
+  printf 'Ubuntu boot ID: '
+  cat /proc/sys/kernel/random/boot_id || exit 1
+  journalctl --list-boots --no-pager || exit 1
+  printf 'Current-boot errors:\n'
+  journalctl --boot=0 --no-pager -p err
+verification: |
+  Confirm from independent BMC and KVM evidence that the BMC remained
+  reachable during the OS hang and performed the approved recovery.
+  The boot ID must change, Ubuntu must reach a usable login screen,
+  and video and input must work after recovery. Review preserved logs,
+  when available, and current-boot errors. Frozen KVM video during
+  the hang is acceptable, but post-recovery failure is not.
+---
+plugin: shell
+category_id: power-management
+id: sutton-bmc/ipmi_pre_cold_boot
+group: sutton-bmc-ipmi-cold-boot
+user: root
+requires:
+  - rtc.state == 'supported'
+  - rtc.wakealarm == 'supported'
+summary: Record local IPMI state and cold reboot with RTC
+purpose: |
+  Automatically record the local BMC identity, power off the DUT, and
+  wake it using RTC. This does not test BMC remote power control.
+command: |
+  sutton_bmc_boot.py ipmi-cold-boot before || exit 1
+  rtcwake -v -d "${RTC_DEVICE_FILE:-rtc0}" --mode no -s "${COLD_REBOOT_DELAY:-120}" || exit 1
+  sleep 5
+  rtcwake -v -d "${RTC_DEVICE_FILE:-rtc0}" -m show || exit 1
+  sleep 5
+  systemctl poweroff -i
+flags:
+  - preserve-locale
+  - noreturn
+  - autorestart
+environ:
+  - COLD_REBOOT_DELAY
+  - RTC_DEVICE_FILE
+estimated_duration: '300'
+---
+plugin: shell
+category_id: power-management
+id: sutton-bmc/ipmi_cold_boot
+group: sutton-bmc-ipmi-cold-boot
+after:
+  - sutton-bmc/ipmi_pre_cold_boot
+user: root
+summary: Compare local IPMI state after RTC cold reboot
+purpose: |
+  Check that the host boot ID changed and the local BMC identity and
+  firmware are unchanged after RTC power-off and wake.
+requires:
+  - rtc.state == 'supported'
+  - rtc.wakealarm == 'supported'
+command: sutton_bmc_boot.py ipmi-cold-boot after
+verification: |
+  The pre-boot and post-boot snapshots are in PLAINBOX_SESSION_SHARE.
+  A changed boot ID and matching BMC identity do not prove physical
+  power-off: inspect independent BMC or PDU power-event evidence to
+  confirm that the host really powered off before RTC woke it.
+---
+plugin: shell
+category_id: power-management
+id: sutton-bmc/ipmi_pre_reboot
+group: sutton-bmc-ipmi-reboot
+user: root
+summary: Record local IPMI state and reboot Ubuntu
+purpose: |
+  Automatically record the local BMC identity and chassis status before
+  a normal Ubuntu reboot.
+command: |
+  sutton_bmc_boot.py ipmi-reboot before || exit 1
+  systemctl reboot -i
+flags:
+  - preserve-locale
+  - noreturn
+  - autorestart
+estimated_duration: '180'
+---
+plugin: shell
+category_id: power-management
+id: sutton-bmc/ipmi_reboot
+group: sutton-bmc-ipmi-reboot
+after:
+  - sutton-bmc/ipmi_pre_reboot
+user: root
+summary: Compare local IPMI state after normal reboot
+purpose: |
+  Check local IPMI accessibility, boot ID, BMC identity and chassis
+  status after a normal Ubuntu reboot.
+command: sutton_bmc_boot.py ipmi-reboot after
+verification: |
+  The two snapshots in PLAINBOX_SESSION_SHARE must show different
+  host boot IDs and matching BMC identity and firmware. Local
+  bmc-info and ipmi-chassis --get-status must succeed on both boots
+  without network credentials or manual driver loading.

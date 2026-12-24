@@ -167,6 +167,7 @@
               "preserve-locale",
               "win32",
               "noreturn",
+              "autorestart",
               "explicit-fail",
               "has-leftovers",
               "simple",

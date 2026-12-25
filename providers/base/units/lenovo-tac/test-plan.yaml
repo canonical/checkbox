@@ -1,0 +1,18 @@
+unit: test plan
+id: lenovo-tac-full
+name: Lenovo Trusted AI Controller (TAC) tests (Full)
+include: []
+nested_part:
+  - lenovo-tac-automated
+---
+unit: test plan
+id: lenovo-tac-automated
+name: Lenovo Trusted AI Controller (TAC) tests (Automated)
+description: |
+  The key-lifecycle jobs write keys to the TAC. Put the key handles that
+  hold production keys in LENOVO_TAC_IGNORE_HANDLES.
+include:
+  - lenovo-tac/check-interface
+  - lenovo-tac/node-key-lifecycle-handle
+bootstrap_include:
+  - lenovo_tac_resource

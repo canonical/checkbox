@@ -9,7 +9,7 @@ a terminal:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli --help
+    $ checkbox.checkbox-cli --help
 
     usage: checkbox-cli [-h] [-v] [--debug] [--clear-cache] [--clear-old-sessions] [--version]
                         {check-config,launcher,list,run,startprovider,submit,show,
@@ -45,39 +45,43 @@ To get a list of all the available Checkbox objects on your system, run:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list
+    $ checkbox.checkbox-cli list
     service 'service object'
       children
         provider 'com.canonical.plainbox:manifest'
           children
-            file '/snap/checkbox22/current/lib/python3.10/site-packages/plainbox/impl/providers/manifest/README.md'
-            file '/snap/checkbox22/current/lib/python3.10/site-packages/plainbox/impl/providers/manifest/bin/plainbox-manifest-collect'
+            file '/snap/checkboxNN/current/lib/pythonX.Y/site-packages/plainbox/impl/providers/manifest/README.md'
+            file '/snap/checkboxNN/current/lib/pythonX.Y/site-packages/plainbox/impl/providers/manifest/bin/plainbox-manifest-collect'
     (...)
             job 'com.canonical.certification::tpm2.0_4.1.1/tpm2_verifysignature'
             job 'com.canonical.certification::tpm2.0_4.1.1/pcr0_mismatch_check'
             job 'com.canonical.certification::tpm2.0_4.1.1/context_gap_max_check'
-            file '/snap/checkbox22/current/providers/checkbox-provider-tpm2/units/tpm2_4.1.1.pxu'
+            file '/snap/checkboxNN/current/providers/checkbox-provider-tpm2/units/tpm2_4.1.1.pxu'
+
+.. note::
+    In the paths above, ``NN`` is the version of the runtime you installed (for
+    example ``26``) and ``X.Y`` is the Python version it provides.
 
 That's **a lot** of objects! Fortunately, it is possible to retrieve objects
 from a specific group. Let's see what test plans are available, for instance:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list "test plan"
+    $ checkbox.checkbox-cli list "test plan"
 
     test plan 'com.canonical.certification::6lowpan-automated'
     test plan 'com.canonical.certification::acpi-automated'
     test plan 'com.canonical.certification::audio-cert-full'
     (...)
-    test plan 'com.canonical.certification::tpm-cert-focal-automated'
     test plan 'com.canonical.certification::tpm-cert-automated'
+    test plan 'com.canonical.certification::tpm-base-26-04-automated'
 
 Combined with a ``grep`` command, it is possible to find all the test plans
 related to audio testing:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list "test plan" | grep audio
+    $ checkbox.checkbox-cli list "test plan" | grep audio
 
     test plan 'com.canonical.certification::audio-cert-full'
     test plan 'com.canonical.certification::audio-cert-manual'
@@ -89,7 +93,7 @@ Or let's list all the available jobs (test cases):
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list all-jobs
+    $ checkbox.checkbox-cli list all-jobs
 
     id: com.canonical.certification::6lowpan/kconfig
     kernel config options for 6LoWPAN
@@ -106,7 +110,7 @@ fields available from the jobs. To see what fields are available, run:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list all-jobs --format ?
+    $ checkbox.checkbox-cli list all-jobs --format ?
 
     Available fields are:
     _description, _purpose, _siblings, _steps, _summary, _template-summary,
@@ -136,7 +140,7 @@ To create a table listing each job id and their summary, run:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list all-jobs --format "{id:30}\t|\t{_summary}\n"
+    $ checkbox.checkbox-cli list all-jobs --format "{id:30}\t|\t{_summary}\n"
 
     6lowpan/kconfig               	|	kernel config options for 6LoWPAN
     IEEE_80211                    	|	Creates resource info for wifi supported protocols/interfaces
@@ -165,7 +169,7 @@ it contains:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli list-bootstrapped audio-cert-automated
+    $ checkbox.checkbox-cli list-bootstrapped audio-cert-automated
 
     com.canonical.plainbox::manifest
     com.canonical.certification::package
@@ -210,22 +214,28 @@ its **definition?** Use the ``show`` command to find out:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli show com.canonical.certification::audio/list_devices
+    $ checkbox.checkbox-cli show com.canonical.certification::audio/list_devices
 
-    origin: /snap/checkbox22/current/providers/checkbox-provider-base/units/audio/jobs.pxu:1-9
+    origin: /snap/checkboxNN/current/providers/checkbox-provider-base/units/audio/jobs.yaml:1-14
     plugin: shell
     category_id: com.canonical.plainbox::audio
     id: audio/list_devices
-    estimated_duration: 1.0
+    flags:
+      - also-after-suspend
+    estimated_duration: "1.0"
+    imports:
+      - from com.canonical.plainbox import manifest
     requires:
-     device.category == 'AUDIO'
-     package.name == 'alsa-base'
+      - manifest.has_audio_playback == 'True'
+      - package.name == 'alsa-base'
     command: cat /proc/asound/cards
-    _description: Test to detect audio devices
+    purpose: Test to detect audio devices
+    summary: Check if audio devices can be detected.
 
-The first line tells you that this job comes from lines 1 to 9 of the
-``/snap/checkbox22/current/providers/checkbox-provider-base/units/audio/jobs.pxu``
-file. The other lines show its definition. We can see what it does ("Test to
+The first line tells you that this job comes from lines 1 to 14 of the
+``/snap/checkboxNN/current/providers/checkbox-provider-base/units/audio/jobs.yaml``
+file (``NN`` being your runtime version). The other lines show its
+definition. We can see what it does ("Test to
 detect audio devices"), how (using the ``cat /proc/asound/cards`` command),
 and many other details.
 
@@ -246,7 +256,7 @@ Run the following command:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli run ".*audio/list_devices"
+    $ checkbox.checkbox-cli run ".*audio/list_devices"
 
     ===========================[ Running Selected Jobs ]============================
     ==============[ Running job 1 / 3. Estimated time left: 0:00:03 ]===============
@@ -307,7 +317,7 @@ You can also run a whole test plan using the ``run`` command:
 
 .. code-block:: none
 
-    checkbox.checkbox-cli run com.canonical.certification::tutorial-base
+    $ checkbox.checkbox-cli run com.canonical.certification::tutorial-base
 
 This will run the Checkbox Base Tutorial test plan, executing all the jobs in
 it and providing a text summary of the test run.
@@ -322,7 +332,7 @@ not. Try to run the following command:
 
 .. code-block::
 
-   checkbox.checkbox-cli config defaults
+   $ checkbox.checkbox-cli config defaults
 
    [launcher]
    # Version of launcher to use

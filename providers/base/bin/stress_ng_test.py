@@ -133,17 +133,26 @@ class StressNg:
 MIN_CPU_BUSY_PERCENT = 90
 
 
-def get_cumulative_cpu_times() -> "list[tuple[float, float]]":
-    """Return cumulative per-CPU (busy, total) seconds since boot."""
-    times: "list[tuple[float, float]]" = []
-    for t in psutil.cpu_times(percpu=True):
-        total = sum(
-            v
-            for k, v in t._asdict().items()
-            if k not in ("guest", "guest_nice")
+def get_cumulative_cpu_times(
+    path: Path = Path("/proc/stat"),
+) -> "dict[int, tuple[int, int]]":
+    """Return cumulative (busy, total) ticks since boot, keyed by CPU id.
+
+    Only online CPUs are listed in /proc/stat, so the CPU id is used as the
+    key instead of the position. Guest time is excluded because the kernel
+    already counts it in user time.
+    """
+    times: "dict[int, tuple[int, int]]" = {}
+    for line in path.read_text().splitlines():
+        name, *fields = line.split()
+        if not name.startswith("cpu") or name == "cpu":
+            continue
+        # user nice system idle iowait irq softirq steal
+        user, nice, system, idle, iowait, irq, softirq, steal = map(
+            int, fields[:8]
         )
-        idle = t.idle + getattr(t, "iowait", 0)
-        times.append((total - idle, total))
+        busy = user + nice + system + irq + softirq + steal
+        times[int(name[3:])] = (busy, busy + idle + iowait)
     return times
 
 
@@ -163,8 +172,8 @@ def get_isolated_cpus(
 
 
 def check_cpu_utilisation(
-    before: "list[tuple[float, float]]",
-    after: "list[tuple[float, float]]",
+    before: "dict[int, tuple[int, int]]",
+    after: "dict[int, tuple[int, int]]",
     skip_cpus: "set[int]",
     threshold: float = MIN_CPU_BUSY_PERCENT,
 ) -> bool:
@@ -172,16 +181,14 @@ def check_cpu_utilisation(
 
     skip_cpus are isolated CPUs, which the scheduler never gives to stress-ng.
     """
-    if len(before) != len(after):
-        print(
-            f"** CPU count changed during the test "
-            f"{len(before)} -> {len(after)}"
-        )
+    if before.keys() != after.keys():
+        changed = sorted(before.keys() ^ after.keys())
+        print(f"** CPUs went online/offline during the test: {changed}")
         return False
     ok = True
-    for cpu, ((busy0, total0), (busy1, total1)) in enumerate(
-        zip(before, after)
-    ):
+    for cpu in sorted(before):
+        busy0, total0 = before[cpu]
+        busy1, total1 = after[cpu]
         if cpu in skip_cpus:
             print(f"CPU{cpu} skipped: isolated by the kernel (isolcpus)")
             continue

@@ -25,6 +25,7 @@ from argparse import Namespace
 from stress_ng_test import (
     MAX_VRT_SECONDS,
     check_cpu_utilisation,
+    get_cumulative_cpu_times,
     get_isolated_cpus,
     main,
     num_numa_nodes,
@@ -35,20 +36,39 @@ from stress_ng_test import (
 
 class TestCpuUtilisation(unittest.TestCase):
     def test_all_cpus_busy(self):
-        before = [(0, 0), (0, 0)]
-        after = [(95, 100), (100, 100)]
+        before = {0: (0, 0), 1: (0, 0)}
+        after = {0: (95, 100), 1: (100, 100)}
         self.assertTrue(check_cpu_utilisation(before, after, set()))
 
     def test_idle_cpu_fails(self):
-        before = [(10, 100), (10, 100)]
-        after = [(110, 200), (20, 200)]
+        before = {0: (10, 100), 1: (10, 100)}
+        after = {0: (110, 200), 1: (20, 200)}
         self.assertFalse(check_cpu_utilisation(before, after, set()))
 
-    def test_isolated_cpu_is_skipped(self):
-        before = [(0, 0), (0, 0)]
-        after = [(100, 100), (0, 100)]
+    def test_isolated_cpu_is_skipped_by_id(self):
+        # cpu1 is offline, so the idle cpu3 is the second sample
+        before = {0: (0, 0), 3: (0, 0)}
+        after = {0: (100, 100), 3: (0, 100)}
+        self.assertFalse(check_cpu_utilisation(before, after, {1}))
+        self.assertTrue(check_cpu_utilisation(before, after, {3}))
+
+    def test_cpu_set_change_fails(self):
+        before = {0: (0, 0), 1: (0, 0)}
+        after = {0: (100, 100)}
         self.assertFalse(check_cpu_utilisation(before, after, set()))
-        self.assertTrue(check_cpu_utilisation(before, after, {1}))
+
+    def test_get_cumulative_cpu_times_keyed_by_id(self):
+        path = MagicMock()
+        path.read_text.return_value = (
+            "cpu  9 9 9 9 9 9 9 9 0 0\n"
+            "cpu0 10 1 5 80 4 0 0 0 0 0\n"
+            "cpu2 20 0 10 60 0 5 3 2 7 0\n"
+            "intr 1 2 3\n"
+        )
+        self.assertEqual(
+            get_cumulative_cpu_times(path),
+            {0: (16, 100), 2: (40, 100)},
+        )
 
     def test_get_isolated_cpus(self):
         path = MagicMock()
@@ -58,11 +78,6 @@ class TestCpuUtilisation(unittest.TestCase):
         self.assertEqual(get_isolated_cpus(path), set())
         path.read_text.side_effect = FileNotFoundError
         self.assertEqual(get_isolated_cpus(path), set())
-
-    def test_cpu_count_mismatch_fails(self):
-        before = [(0, 0), (0, 0)]
-        after = [(100, 100)]
-        self.assertFalse(check_cpu_utilisation(before, after, set()))
 
 
 class TestMemoryFunctions(unittest.TestCase):

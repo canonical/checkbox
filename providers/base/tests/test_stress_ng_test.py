@@ -62,12 +62,12 @@ class TestCpuUtilisation(unittest.TestCase):
         path.read_text.return_value = (
             "cpu  9 9 9 9 9 9 9 9 0 0\n"
             "cpu0 10 1 5 80 4 0 0 0 0 0\n"
-            "cpu2 20 0 10 60 0 5 3 2 7 0\n"
+            "cpu2 20 0 10 50 0 5 3 12 7 0\n"
             "intr 1 2 3\n"
         )
         self.assertEqual(
             get_cumulative_cpu_times(path),
-            {0: (16, 100), 2: (40, 100)},
+            {0: (16, 100), 2: (38, 100)},
         )
 
     def test_get_isolated_cpus(self):

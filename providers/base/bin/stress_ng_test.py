@@ -140,7 +140,7 @@ def get_cumulative_cpu_times(
 
     Only online CPUs are listed in /proc/stat, so the CPU id is used as the
     key instead of the position. Guest time is excluded because the kernel
-    already counts it in user time.
+    already counts it in user time. Stolen time counts toward the total only.
     """
     times: "dict[int, tuple[int, int]]" = {}
     for line in path.read_text().splitlines():
@@ -151,8 +151,9 @@ def get_cumulative_cpu_times(
         user, nice, system, idle, iowait, irq, softirq, steal = map(
             int, fields[:8]
         )
-        busy = user + nice + system + irq + softirq + steal
-        times[int(name[3:])] = (busy, busy + idle + iowait)
+        busy = user + nice + system + irq + softirq
+        total = busy + idle + iowait + steal
+        times[int(name[3:])] = (busy, total)
     return times
 
 

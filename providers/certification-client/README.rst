@@ -6,13 +6,13 @@ Client Certification Provider is a collection of tests for desktop hardware.
 Naming conventions
 ------------------
 
-PXU files containing test plans should use the following format::
+Test plan files containing test plans should use the following format::
 
-    client-<PROGRAMME-TYPE>-<PROGRAMME-ID>-<IMAGE-TYPE>-<RELEASE>.pxu
+    client-<PROGRAMME-TYPE>-<PROGRAMME-ID>-<IMAGE-TYPE>-<RELEASE>.yaml
 
 for example::
 
-    client-cert-odm-server-20.04.pxu
+    client-cert-odm-server-24-04.yaml
 
 Description of parts:
 

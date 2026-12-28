@@ -1,0 +1,170 @@
+id: client-cert-odm-desktop-18-04-manual
+name: ODM Client Certification for Desktop 18.04 - (1/2) Manual tests
+unit: test plan
+description: |
+  This test plan is intended for use by ODMs in their own facilities as part of
+  the ODM Certification programme. This test plan should be used when certifying
+  Desktop images.
+include: []
+nested_part:
+  - submission-cert-full
+  - audio-cert-manual
+  - bluetooth-cert-manual
+  - camera-cert-manual
+  - thunderbolt-cert-manual
+  - monitor-integrated-gpu-cert-manual
+  - graphics-integrated-gpu-cert-manual
+  - graphics-discrete-gpu-cert-manual
+  - monitor-discrete-gpu-cert-manual
+  - input-cert-manual
+  - disk-cert-manual
+  - keys-cert-manual
+  - led-cert-manual
+  - mediacard-cert-manual
+  - mobilebroadband-cert-manual
+  - ethernet-cert-manual
+  - networking-cert-manual
+  - optical-cert-manual
+  - power-management-precheck-cert-manual
+  - snappy-snap-automated
+  - usb-cert-manual
+  - usb3-cert-manual
+  - usb-c-cert-full # no manual only
+  - wireless-cert-manual
+  - after-suspend-graphics-discrete-gpu-cert-manual
+  - after-suspend-monitor-discrete-gpu-cert-full
+  - after-suspend-graphics-integrated-gpu-cert-manual
+  - after-suspend-monitor-integrated-gpu-cert-full
+  - suspend-key-led-oops-check-cert
+  - after-suspend-audio-cert-full # no-manual only
+  - after-suspend-camera-cert-full # no-manual only
+  - after-suspend-input-cert-full # no-manual only
+  - after-suspend-keys-cert-full # no-manual only
+  - after-suspend-led-cert-full # no-manual only
+  - after-suspend-mediacard-cert-full # no-manual only
+  - after-suspend-optical-cert-full # no-manual only
+  - after-suspend-usb-cert-full # no-manual only
+  - after-suspend-usb3-cert-full # no-manual only
+  - after-suspend-usb-c-cert-full # no manual only
+  - info-attachment-cert-manual
+exclude:
+  - com.canonical.certification::keys/hibernate
+  - com.canonical.certification::keys/lock-screen
+  - com.canonical.certification::keys/brightness
+  - com.canonical.certification::keys/media-control
+  - com.canonical.certification::keys/mute
+  - com.canonical.certification::keys/volume
+  - com.canonical.certification::keys/video-out
+  - com.canonical.certification::keys/wireless
+  - com.canonical.certification::keys/keyboard-backlight
+  - com.canonical.certification::keys/microphone-mute
+  - com.canonical.certification::keys/fn-lock
+  - com.canonical.certification::after-suspend-manual-keys/hibernate
+  - com.canonical.certification::after-suspend-manual-keys/lock-screen
+  - com.canonical.certification::after-suspend-manual-keys/brightness
+  - com.canonical.certification::after-suspend-manual-keys/media-control
+  - com.canonical.certification::after-suspend-manual-keys/mute
+  - com.canonical.certification::after-suspend-manual-keys/volume
+  - com.canonical.certification::after-suspend-manual-keys/video-out
+  - com.canonical.certification::after-suspend-manual-keys/wireless
+  - com.canonical.certification::after-suspend-manual-keys/keyboard-backlight
+  - com.canonical.certification::after-suspend-manual-keys/microphone-mute
+  - com.canonical.certification::after-suspend-manual-keys/fn-lock
+  - com.canonical.certification::led/wireless
+  - com.canonical.certification::led/fn
+  - com.canonical.certification::led/mute
+  - com.canonical.certification::led/microphone-mute
+  - com.canonical.certification::suspend/led_after_suspend/bluetooth
+  - com.canonical.certification::suspend/led_after_suspend/wlan
+  - com.canonical.certification::suspend/led_after_suspend/wlan-disabled
+  - com.canonical.certification::after-suspend-manual-led/fn
+  - com.canonical.certification::after-suspend-manual-led/mute
+  - com.canonical.certification::after-suspend-manual-led/microphone-mute
+---
+id: client-cert-odm-desktop-18-04-automated
+name: ODM Client Certification for Desktop 18.04 - (2/2) Automated tests
+unit: test plan
+description: |
+  This test plan is intended for use by ODMs in their own facilities as part of
+  the ODM Certification programme. This test plan should be used when certifying
+  Desktop images.
+include: []
+nested_part:
+  - submission-cert-automated
+  - acpi-automated
+  - audio-cert-automated
+  - bluetooth-cert-automated
+  - camera-cert-automated
+  - thunderbolt-cert-automated
+  - monitor-integrated-gpu-cert-automated
+  - graphics-integrated-gpu-cert-automated
+  - graphics-discrete-gpu-cert-automated
+  - monitor-discrete-gpu-cert-automated
+  - input-cert-automated
+  - keys-cert-automated
+  - led-cert-automated
+  - mediacard-cert-automated
+  - mobilebroadband-cert-automated
+  - ethernet-cert-automated
+  - networking-cert-automated
+  - optical-cert-automated
+  - power-management-precheck-cert-automated
+  - usb-cert-automated
+  - usb3-cert-automated
+  - wireless-cert-automated
+  - before-suspend-reference-cert-automated
+  - after-suspend-reference-cert-automated
+  - after-suspend-graphics-discrete-gpu-cert-automated
+  - after-suspend-graphics-integrated-gpu-cert-automated
+  - after-suspend-wireless-cert-automated
+  - misc-client-cert-automated
+  - cpu-cert-automated
+  - disk-cert-automated
+  - stress-iperf3-automated
+  - warm-boot-stress-test
+  - cold-boot-stress-test
+  - suspend-stress-test
+  - stress-ng-cert-automated
+  - tpm2.0_3.0.4
+  - info-attachment-cert-automated
+exclude:
+  - com.canonical.certification::keys/hibernate
+  - com.canonical.certification::keys/lock-screen
+  - com.canonical.certification::keys/brightness
+  - com.canonical.certification::keys/media-control
+  - com.canonical.certification::keys/mute
+  - com.canonical.certification::keys/volume
+  - com.canonical.certification::keys/video-out
+  - com.canonical.certification::keys/wireless
+  - com.canonical.certification::keys/keyboard-backlight
+  - com.canonical.certification::keys/microphone-mute
+  - com.canonical.certification::keys/fn-lock
+  - com.canonical.certification::after-suspend-manual-keys/hibernate
+  - com.canonical.certification::after-suspend-manual-keys/lock-screen
+  - com.canonical.certification::after-suspend-manual-keys/brightness
+  - com.canonical.certification::after-suspend-manual-keys/media-control
+  - com.canonical.certification::after-suspend-manual-keys/mute
+  - com.canonical.certification::after-suspend-manual-keys/volume
+  - com.canonical.certification::after-suspend-manual-keys/video-out
+  - com.canonical.certification::after-suspend-manual-keys/wireless
+  - com.canonical.certification::after-suspend-manual-keys/keyboard-backlight
+  - com.canonical.certification::after-suspend-manual-keys/microphone-mute
+  - com.canonical.certification::after-suspend-manual-keys/fn-lock
+  - com.canonical.certification::led/wireless
+  - com.canonical.certification::led/fn
+  - com.canonical.certification::led/mute
+  - com.canonical.certification::led/microphone-mute
+  - com.canonical.certification::suspend/led_after_suspend/bluetooth
+  - com.canonical.certification::suspend/led_after_suspend/wlan
+  - com.canonical.certification::suspend/led_after_suspend/wlan-disabled
+  - com.canonical.certification::after-suspend-manual-led/fn
+  - com.canonical.certification::after-suspend-manual-led/mute
+  - com.canonical.certification::after-suspend-manual-led/microphone-mute
+---
+id: client-cert-odm-desktop-18-04
+name: DONT USE - desktop-18-04 - placeholder to establish that total number of tests has not changed
+unit: test plan
+include: []
+nested_part:
+  - client-cert-odm-desktop-18-04-manual
+  - client-cert-odm-desktop-18-04-automated

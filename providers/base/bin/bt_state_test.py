@@ -9,6 +9,7 @@ from checkbox_support.bt_helper import BtAdapter
 from checkbox_support.helpers.retry import retry
 
 PROP_INTERFACE = "org.freedesktop.DBus.Properties"
+UNKNOWN_OBJECT_ERROR = "org.freedesktop.DBus.Error.UnknownObject"
 
 
 class Rfkill:
@@ -34,16 +35,35 @@ class Rfkill:
 
 
 @retry(max_attempts=5, delay=1)
-def check_bt_adapter_powered(adapter: BtAdapter, target: bool):
+def check_bt_adapter_powered(
+    adapter: BtAdapter, target: bool, address: str = "unknown"
+):
     """Check that a Bluetooth adapter's Powered state matches target.
 
     The adapter needs some time to follow the airplane-mode setting, so the
     check is retried for a few seconds. Raise ValueError if the state never
     matches ``target``.
+
+    Blocking the adapter with rfkill can make BlueZ unregister it from D-Bus
+    and any query on it then fails with UnknownObject. An adapter that is gone
+    is not powered, so this is accepted when ``target`` is False. When
+    ``target`` is True the error is raised, so it is retried until the
+    adapter is registered again.
+
+    :param address: address of the adapter, read before the adapter could
+        disappear, it is used in the messages instead of querying it again
     """
-    bt_adapter_state = adapter.get_bool_prop("Powered")
+    try:
+        bt_adapter_state = adapter.get_bool_prop("Powered")
+    except dbus.DBusException as exc:
+        if not target and exc.get_dbus_name() == UNKNOWN_OBJECT_ERROR:
+            logging.info(
+                f"Adapter {address} is not on D-Bus anymore, "
+                "it is not powered"
+            )
+            return
+        raise
     if bt_adapter_state != target:
-        address = adapter.get_string_prop("Address")
         raise ValueError(
             f"{address} Powered is {bt_adapter_state}, expected {target}"
         )
@@ -59,28 +79,32 @@ def bt_state_test():
     """
     rfkill = Rfkill()
     bt_state = rfkill.get_prop("BluetoothAirplaneMode")
+    mgr = bt_helper.BtManager()
+
+    # read the addresses now, the adapters can disappear from D-Bus once
+    # airplane mode is enabled
+    adapters = [
+        (adapter.get_string_prop("Address"), adapter)
+        for adapter in mgr.get_bt_adapters()
+    ]
 
     logging.info("Enabling Bluetooth airplane mode from Settings...")
     rfkill.set_prop("BluetoothAirplaneMode", True)
-
-    mgr = bt_helper.BtManager()
-    for adapter in mgr.get_bt_adapters():
-        address = adapter.get_string_prop("Address")
+    for address, adapter in adapters:
         logging.info(
             f"Checking adapter {address} is powered off in airplane mode..."
         )
-        check_bt_adapter_powered(adapter, False)
+        check_bt_adapter_powered(adapter, False, address)
         logging.info(f"Adapter {address} is correctly powered off")
 
     logging.info("Disabling Bluetooth airplane mode from Settings...")
     rfkill.set_prop("BluetoothAirplaneMode", False)
-    for adapter in mgr.get_bt_adapters():
-        address = adapter.get_string_prop("Address")
+    for address, adapter in adapters:
         logging.info(
             f"Checking adapter {address} is powered on out of airplane "
             "mode..."
         )
-        check_bt_adapter_powered(adapter, True)
+        check_bt_adapter_powered(adapter, True, address)
         logging.info(f"Adapter {address} is correctly powered on")
 
     logging.info("Restoring original Bluetooth airplane mode setting...")

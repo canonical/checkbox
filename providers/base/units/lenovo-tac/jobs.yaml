@@ -1,0 +1,60 @@
+unit: job
+id: lenovo-tac/check-interface
+category_id: lenovo-tac
+plugin: shell
+flags:
+  - simple
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_lenovo_tac == 'True'
+summary: Check that the kernel exposes the TAC as /dev/tacN
+purpose: |
+  Check that the lenovo_wmi_other driver exposes WMI method 99
+  (GetDataByPackage) as a /dev/tacN character device.
+estimated_duration: 1s
+command: lenovo_tac.py check-interface
+---
+unit: job
+id: lenovo_tac_resource
+plugin: resource
+user: root
+summary: List the TAC nodes and key handles to test
+purpose: |
+  Print one record (node, handle, base, key_store) for each /dev/tacN and
+  each key handle of its TAC hardware base that is not in
+  LENOVO_TAC_IGNORE_HANDLES. key_store is True for a base with the key
+  commands (LA1). It is False for a base without them (LA3) and when the
+  TAC does not answer GET_VERSION (base "unknown"). It only sends
+  GET_VERSION, which does not change the TAC.
+environ:
+  - LENOVO_TAC_IGNORE_HANDLES
+estimated_duration: 1s
+command: lenovo_tac.py resource
+---
+unit: template
+template-resource: lenovo_tac_resource
+template-unit: job
+id: lenovo-tac/{node}-key-lifecycle-{handle}
+template-id: lenovo-tac/node-key-lifecycle-handle
+template-filter:
+  - lenovo_tac_resource.key_store == 'True'
+category_id: lenovo-tac
+plugin: shell
+imports:
+  - from com.canonical.plainbox import manifest
+requires:
+  - manifest.has_lenovo_tac == 'True'
+depends:
+  - lenovo-tac/check-interface
+user: root
+summary: Generate, read back and clear key handle {handle} of {node}
+purpose: |
+  Generate random keys with GENERATE_KEY until the EC returns handle
+  {handle}, read the key back two times, check its ID, and clear every
+  key that the test created. The test refuses to run if handle {handle}
+  already holds a key.
+  Put handles with production keys in LENOVO_TAC_IGNORE_HANDLES
+  (for example "{node}:{handle}") to skip them.
+estimated_duration: 5s
+command: lenovo_tac.py lifecycle --node {node} --handle {handle}

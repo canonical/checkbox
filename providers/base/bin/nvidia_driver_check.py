@@ -34,9 +34,23 @@ def print_section(title: str, body: str) -> None:
 
 
 def get_module_field(field: str) -> str:
-    return subprocess.check_output(
-        ["modinfo", "-F", field, "nvidia"], universal_newlines=True
-    ).strip()
+    try:
+        return subprocess.check_output(
+            ["modinfo", "-F", field, "nvidia"],
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
+        ).strip()
+    except subprocess.CalledProcessError as error:
+        detail = (error.stderr or "").strip() or str(error)
+        raise SystemExit(
+            f"ERROR: could not read nvidia module {field} for kernel "
+            f"{platform.release()}: {detail}"
+        ) from None
+    except FileNotFoundError:
+        raise SystemExit(
+            "ERROR: modinfo was not found; install kmod to check the "
+            "nvidia module signature."
+        ) from None
 
 
 def check_module_signed() -> None:

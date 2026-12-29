@@ -1,4 +1,5 @@
 import doctest
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -31,7 +32,9 @@ class TestModuleSigned(unittest.TestCase):
         ]
         check_module_signed()
         mock_check_output.assert_called_with(
-            ["modinfo", "-F", "signer", "nvidia"], universal_newlines=True
+            ["modinfo", "-F", "signer", "nvidia"],
+            stderr=subprocess.PIPE,
+            universal_newlines=True,
         )
 
     def test_not_signed(self, mock_check_output, _, mock_print):
@@ -46,6 +49,24 @@ class TestModuleSigned(unittest.TestCase):
             "linux-modules-nvidia-580-6.8.0-1-generic", str(cm.exception)
         )
         mock_print.assert_any_call("nvidia module signer: (none)")
+
+    def test_module_not_found(self, mock_check_output: Mock, *_) -> None:
+        mock_check_output.side_effect = subprocess.CalledProcessError(
+            1,
+            ["modinfo", "-F", "filename", "nvidia"],
+            stderr="modinfo: ERROR: Module nvidia not found.\n",
+        )
+        with self.assertRaises(SystemExit) as cm:
+            check_module_signed()
+        self.assertIn("kernel 6.8.0-1-generic", str(cm.exception))
+        self.assertIn("Module nvidia not found.", str(cm.exception))
+        mock_check_output.assert_called_once()
+
+    def test_modinfo_not_found(self, mock_check_output: Mock, *_) -> None:
+        mock_check_output.side_effect = FileNotFoundError
+        with self.assertRaises(SystemExit) as cm:
+            check_module_signed()
+        self.assertIn("modinfo was not found", str(cm.exception))
 
 
 UBUNTU_DRIVERS_DEVICES = """\

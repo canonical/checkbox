@@ -31,7 +31,7 @@ def read_chassis_status() -> "dict[str, str]":
             "ipmi-chassis",
             "--driver-type=OPENIPMI",
             "--driver-device=/dev/ipmi0",
-            "--get-chassis-status",
+            "--get-status",
         ],
         timeout=240,
         universal_newlines=True,

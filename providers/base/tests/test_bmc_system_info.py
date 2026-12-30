@@ -25,7 +25,7 @@ class TestBMCSystemInfo(unittest.TestCase):
             ) as query, redirect_stdout(io.StringIO()) as output:
                 system.main(root)
             query.assert_called_once()
-            self.assertIn("--get-chassis-status", query.call_args[0][0])
+            self.assertIn("--get-status", query.call_args[0][0])
             self.assertEqual(
                 [
                     line.partition(":")[2].strip()

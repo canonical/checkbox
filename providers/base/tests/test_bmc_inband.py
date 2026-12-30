@@ -41,6 +41,8 @@ class TestBMCInband(unittest.TestCase):
                 io.StringIO()
             ) as output:
                 bmc.main(["collect", path])
+                self.assertEqual(Path(path).stat().st_mode & 0o077, 0)
+                self.assertNotIn("192.0.2.10", output.getvalue())
                 for action in ("firmware-network", "sensors", "event-log"):
                     bmc.main([action, path])
             commands: "list[list[str]]" = [
@@ -70,6 +72,18 @@ class TestBMCInband(unittest.TestCase):
             self.assertIn("0 Rpm", text)
             self.assertIn("0x0010", text)
             self.assertIn("Unnamed(50.00%)\nFree Space (50.00%)", text)
+
+    def test_report_rejects_a_link_in_the_session_share(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "other.json"
+            _ = target.write_text(
+                '{"firmware-network":"private","sensors":"a","event-log":"b"}'
+            )
+            link = root / "snapshot.json"
+            link.symlink_to(target)
+            with self.assertRaises(SystemExit):
+                bmc.main(["firmware-network", str(link)])
 
     def test_failure_invalidates_previous_snapshot(self) -> None:
         with TemporaryDirectory() as directory:

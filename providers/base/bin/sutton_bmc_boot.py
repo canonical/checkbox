@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import subprocess
+from contextlib import suppress
 from pathlib import Path
 from uuid import UUID
 
@@ -65,12 +66,10 @@ def compare_snapshots(
     if before.keys() != after.keys():
         raise ValueError("Invalid or incomplete pre-boot snapshot")
     if str(UUID(str(before["boot ID"]))) == after["boot ID"]:
-        raise ValueError(f"Expected a new boot ID, got {after['boot ID']}")
+        raise ValueError("Expected a new boot ID, but it did not change")
     for field in (*IDENTITY, "System Power"):
         if before[field] != after[field]:
-            raise ValueError(
-                f"{field}: expected {before[field]!r}, got {after[field]!r}"
-            )
+            raise ValueError(f"{field} differs between the private snapshots")
 
 
 def main() -> None:
@@ -83,16 +82,21 @@ def main() -> None:
     before = Path(share) / f"{scenario}-before.json"
     after = Path(share) / f"{scenario}-after.json"
     try:
-        if after.exists():
+        with suppress(FileNotFoundError):
             after.unlink()
-        if phase == "before" and before.exists():
-            before.unlink()
+        if phase == "before":
+            with suppress(FileNotFoundError):
+                before.unlink()
         snapshot = read_snapshot()
         target = before if phase == "before" else after
-        _ = target.write_text(json.dumps(snapshot, indent=2), encoding="utf-8")
-        print(f"Saved {target.name}: {snapshot}")
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(snapshot, stream, indent=2)
+        print(f"Saved private snapshot: {target}")
         if phase == "after":
-            previous: object = json.loads(before.read_text(encoding="utf-8"))
+            fd = os.open(before, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+            with os.fdopen(fd, encoding="utf-8") as stream:
+                previous: object = json.load(stream)
             if not isinstance(previous, dict):
                 raise ValueError(f"Expected a JSON object in {before.name}")
             compare_snapshots(previous, snapshot)

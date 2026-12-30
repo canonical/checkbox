@@ -5,6 +5,7 @@ import argparse
 import csv
 import ipaddress
 import json
+import os
 import subprocess
 import sys
 from collections import Counter
@@ -253,8 +254,8 @@ def collect(path: Path) -> None:
         "sensors": read_sensors(),
         "event-log": read_bmc_event_log(),
     }
-    # Do not follow a symlink created in the session share by another user.
-    with path.open("x", encoding="utf-8") as stream:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
         json.dump(reports, stream)
 
 
@@ -272,7 +273,9 @@ def parse_args(argv: "list[str] | None") -> BMCArguments:
 
 
 def read_report(path: Path, action: str) -> str:
-    snapshot: object = json.loads(path.read_text(encoding="utf-8"))
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, encoding="utf-8") as stream:
+        snapshot: object = json.load(stream)
     if not isinstance(snapshot, dict):
         raise ValueError("Invalid BMC snapshot; rerun collection")
     reports: "dict[str, object]" = snapshot

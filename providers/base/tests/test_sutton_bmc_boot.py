@@ -1,7 +1,9 @@
+import io
 import os
 import subprocess
 import tempfile
 import unittest
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,6 +43,35 @@ class TestBMCBoot(unittest.TestCase):
             "subprocess.check_output", side_effect=[info, power]
         ):
             sutton_bmc_boot.main()
+
+    def test_private_snapshot_does_not_log_the_boot_id(self) -> None:
+        share = self.new_session()
+        with redirect_stdout(io.StringIO()) as output:
+            self.run_phase("before")
+        snapshot = share / "ipmi-reboot-before.json"
+        self.assertEqual(snapshot.stat().st_mode & 0o077, 0)
+        boot_id = (share / "boot_id").read_text()
+        self.assertIn(boot_id, snapshot.read_text())
+        self.assertNotIn(boot_id, output.getvalue())
+        with self.assertRaises(SystemExit) as error:
+            self.run_phase("after")
+        self.assertNotIn(boot_id, str(error.exception))
+
+    def test_snapshot_collision_during_collection_fails_closed(self) -> None:
+        share = self.new_session()
+        path = share / "ipmi-reboot-before.json"
+        target = share / "boot_id"
+        original = target.read_text()
+
+        def collect() -> "dict[str, str]":
+            path.symlink_to(target)
+            return {"boot ID": original}
+
+        with patch.object(
+            sutton_bmc_boot, "read_snapshot", side_effect=collect
+        ), self.assertRaises(SystemExit):
+            self.run_phase("before")
+        self.assertEqual(target.read_text(), original)
 
     def test_reboot_requires_new_boot_and_matching_firmware(self) -> None:
         share = self.new_session()

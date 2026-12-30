@@ -586,6 +586,27 @@ description:
     The AMD PMF driver should be loaded while the BIOS enabling this function and could be validated by
     the outcome of lsmod automatically.
 
+unit: job
+plugin: shell
+category_id: com.canonical.plainbox::power-management
+id: power-management/intel_pmc_core_detect
+requires:
+ sleep.mem_sleep == 's2idle'
+ cpuinfo.type == 'GenuineIntel'
+ cpuinfo.cpu_lpi_file == 'low_power_idle_cpu_residency_us'
+ device.path == '/devices/pci0000:00/0000:00:1f.0' and device.vendor_id == '32902'
+user: root
+command: intel_pmc_core.py detect
+estimated_duration: 1s
+_summary: Check that the intel_pmc_core driver is bound to a device
+_purpose:
+ On Intel systems using s2idle, the intel_pmc_core driver exposes the
+ PMC counters needed to analyse low power idle (S0ix) residency. The
+ driver only binds on CPU models known to the kernel, so this catches
+ platforms that are not supported yet. It only applies to client
+ topologies that support S0ix, as indicated by the ACPI LPIT table,
+ with a PCH ISA (LPC/eSPI) bridge (class 0x0601xx) at 00:1f.0.
+
 plugin: manual
 category_id: com.canonical.plainbox::power-management
 id: power-management/suspend-on-battery-power

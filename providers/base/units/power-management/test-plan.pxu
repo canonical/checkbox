@@ -140,6 +140,13 @@ include:
     power-management/cpu-low-power-idle
     power-management/system-low-power-idle
 
+id: power-management-intel-specific-automated
+unit: test plan
+_name: Intel specific automated tests
+_description: Intel specific automated tests for Ubuntu PC devices
+include:
+    power-management/intel_pmc_core_detect
+
 id: power-management-amd-specific-automated
 unit: test plan
 _name: AMD specific automated tests
@@ -166,6 +173,7 @@ _description: Automated tests for power management
 include:
 nested_part:
     power-management-amd-specific-automated
+    power-management-intel-specific-automated
     power-management-precheck-cert-automated
     after-suspend-power-management-precheck-cert-automated
     power-cert-automated

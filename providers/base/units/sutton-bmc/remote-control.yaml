@@ -1,0 +1,90 @@
+unit: job
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/kvm_lifecycle
+summary: 26. Check KVM across the host lifecycle
+purpose: |
+  Priority: P1. Repeat with the default supported browser and each
+  approved headless GPU and BIOS configuration.
+steps: |
+  1. Launch H5Viewer and power on the host.
+  2. Observe BIOS/POST, bootloader, Ubuntu boot, login, and desktop.
+  3. Shut down Ubuntu in an orderly way and check power state.
+  4. Power on again, reboot from Ubuntu, and observe recovery.
+verification: |
+  The selected KVM path allows BIOS, boot, login, and desktop
+  interaction; shutdown and reboot are observable when video is available.
+---
+unit: job
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/physical_keyboard
+summary: 27. Check physical client keyboard input through KVM
+purpose: |
+  Priority: P1. Test required release layouts with matching host,
+  client, and Remote Session keyboard layouts.
+steps: |
+  1. In an editor, type letters, digits, and punctuation.
+  2. Test Shift, Backspace, Tab, Enter, arrows, and navigation keys.
+  3. Test required Ubuntu shortcuts (including copy/paste and Super);
+     use H5Viewer Send Keys for keys intercepted by the browser.
+  4. Hold and release modifiers, then type normally again.
+verification: |
+  Input and required shortcuts reach Ubuntu via the appropriate
+  KVM forwarding path; modifier keys do not remain stuck.
+---
+unit: job
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/virtual_keyboard
+summary: 28. Check KVM virtual keys without host input devices
+purpose: |
+  Priority: P1. Test H5Viewer Send Keys on all target systems;
+  test a full soft keyboard only with an approved viewer that provides one.
+steps: |
+  1. Disconnect physical input devices from the host.
+  2. Use H5Viewer > Keyboard > Send Keys and control-key buttons
+     to send approved keys and modifiers.
+  3. If a full soft keyboard is required, use an approved viewer,
+     record its name, and test its keys.
+  4. Check host response and normal input after releasing keys.
+verification: |
+  Supported virtual keys reach Ubuntu without physical host input
+  devices and modifiers release cleanly.
+---
+unit: job
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/relative_mouse
+summary: 29. Check relative mouse positioning through KVM
+purpose: |
+  Priority: P1. Linux relative positioning is the baseline; do not
+  assume absolute mode is required.
+steps: |
+  1. Select Relative Positioning (Linux), avoid conflicting session
+     changes, and click Save.
+  2. Check all screen edges, single- and double-click, right-click,
+     scrolling, and drag-and-drop.
+  3. Repeat with an approved resolution or KVM zoom change; use
+     documented cursor controls if needed.
+verification: |
+  Pointer actions reach intended host targets without drift or
+  misalignment preventing normal use under approved latency criteria.
+  A hidden client cursor alone is not a host-input failure.
+---
+unit: job
+plugin: manual
+category_id: remote-control
+id: sutton-bmc/kvm_input_recovery
+summary: 30. Check input after KVM session reconnection
+purpose: 'Priority: P1. Use the default supported client browser.'
+steps: |
+  1. Stop KVM and relaunch H5Viewer.
+  2. Close the viewer abruptly; wait for the platform's measured
+     cleanup interval and relaunch it.
+  3. If approved, briefly interrupt only the client's management
+     network connection, restore it, and reconnect.
+  4. Check desktop continuity, keyboard, mouse, and host uptime.
+verification: |
+  Input recovers within the agreed window without rebooting Ubuntu
+  solely to repair KVM.

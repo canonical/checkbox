@@ -24,11 +24,60 @@ from argparse import Namespace
 
 from stress_ng_test import (
     MAX_VRT_SECONDS,
+    check_cpu_utilisation,
+    get_cumulative_cpu_times,
+    get_isolated_cpus,
     main,
     num_numa_nodes,
     stress_memory,
     swap_space_ok,
 )
+
+
+class TestCpuUtilisation(unittest.TestCase):
+    def test_all_cpus_busy(self):
+        before = {0: (0, 0), 1: (0, 0)}
+        after = {0: (95, 100), 1: (100, 100)}
+        self.assertTrue(check_cpu_utilisation(before, after, set()))
+
+    def test_idle_cpu_fails(self):
+        before = {0: (10, 100), 1: (10, 100)}
+        after = {0: (110, 200), 1: (20, 200)}
+        self.assertFalse(check_cpu_utilisation(before, after, set()))
+
+    def test_isolated_cpu_is_skipped_by_id(self):
+        # cpu1 is offline, so the idle cpu3 is the second sample
+        before = {0: (0, 0), 3: (0, 0)}
+        after = {0: (100, 100), 3: (0, 100)}
+        self.assertFalse(check_cpu_utilisation(before, after, {1}))
+        self.assertTrue(check_cpu_utilisation(before, after, {3}))
+
+    def test_cpu_set_change_fails(self):
+        before = {0: (0, 0), 1: (0, 0)}
+        after = {0: (100, 100)}
+        self.assertFalse(check_cpu_utilisation(before, after, set()))
+
+    def test_get_cumulative_cpu_times_keyed_by_id(self):
+        path = MagicMock()
+        path.read_text.return_value = (
+            "cpu  9 9 9 9 9 9 9 9 0 0\n"
+            "cpu0 10 1 5 80 4 0 0 0 0 0\n"
+            "cpu2 20 0 10 50 0 5 3 12 7 0\n"
+            "intr 1 2 3\n"
+        )
+        self.assertEqual(
+            get_cumulative_cpu_times(path),
+            {0: (16, 100), 2: (38, 100)},
+        )
+
+    def test_get_isolated_cpus(self):
+        path = MagicMock()
+        path.read_text.return_value = "2-3,5\n"
+        self.assertEqual(get_isolated_cpus(path), {2, 3, 5})
+        path.read_text.return_value = "\n"
+        self.assertEqual(get_isolated_cpus(path), set())
+        path.read_text.side_effect = FileNotFoundError
+        self.assertEqual(get_isolated_cpus(path), set())
 
 
 class TestMemoryFunctions(unittest.TestCase):
@@ -155,10 +204,31 @@ class TestMainFunction(unittest.TestCase):
     ):
         self.assertEqual(main(), 1)
 
+    @patch("stress_ng_test.check_cpu_utilisation", return_value=False)
+    @patch("stress_ng_test.get_cumulative_cpu_times")
+    @patch("stress_ng_test.check_output")
+    @patch("sys.argv", ["stress_ng_test.py", "cpu"])
+    def test_main_stress_cpu_idle_cpu_fails(
+        self,
+        check_output_mock,
+        get_cumulative_cpu_times_mock,
+        check_utilisation_mock,
+        shutil_which_mock,
+        os_geteuid_mock,
+    ):
+        self.assertEqual(main(), 1)
+
+    @patch("stress_ng_test.check_cpu_utilisation", return_value=True)
+    @patch("stress_ng_test.get_cumulative_cpu_times")
     @patch("stress_ng_test.check_output")
     @patch("sys.argv", ["stress_ng_test.py", "cpu"])
     def test_main_stress_cpu_success(
-        self, shutil_which_mock, os_geteuid_mock, check_output_mock
+        self,
+        check_output_mock,
+        get_cumulative_cpu_times_mock,
+        check_utilisation_mock,
+        shutil_which_mock,
+        os_geteuid_mock,
     ):
         self.assertEqual(main(), 0)
 

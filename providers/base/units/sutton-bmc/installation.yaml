@@ -1,0 +1,108 @@
+unit: job
+plugin: manual
+category_id: installation
+id: sutton-bmc/local_install
+summary: 15. Install Ubuntu using a local GPU display
+purpose: 'Priority: P1. Repeat for each approved Intel, AMD, or NVIDIA display path.'
+steps: |
+  1. Boot approved local installation media using the selected GPU output.
+  2. Check that the bootloader and installer screens display correctly.
+  3. Install Ubuntu using a physical keyboard and mouse.
+  4. Reboot from the installed disk, complete first-boot setup, and
+     log in to the desktop.
+verification: |
+  Installation, reboot, setup, and login succeed without a persistent
+  black screen or unusable keyboard or mouse input.
+---
+unit: job
+plugin: manual
+category_id: installation
+id: sutton-bmc/headless_usb_install
+summary: 16. Install headless Ubuntu via KVM and a physical Live USB
+purpose: 'Priority: P1. Headless means no physical monitor, keyboard, or mouse.'
+steps: |
+  1. Open Remote Control, enter BIOS using authorized credentials,
+     and select Startup > Manufacturing Boot Options > USB HDD.
+  2. Set Devices > Video Setup > Primary Display to PCIe 8x slot (BMC),
+     then Save & Exit.
+  3. Disconnect the host's physical monitors, keyboards, and mice.
+     Insert the Ubuntu Live USB.
+  4. Launch H5Viewer from Remote Control. Install Ubuntu, reboot from
+     the installed disk, finish first-boot setup, and log in through KVM.
+verification: |
+  Bootloader, installer, and first-login screens are visible and usable
+  with virtual input alone; installation succeeds without an
+  unrecoverable black screen.
+---
+unit: job
+plugin: manual
+category_id: installation
+id: sutton-bmc/remote_image_install
+summary: 17. Install headless Ubuntu from a remote ISO
+purpose: |
+  Priority: P1. Repeat for each approved NFS, CIFS, or HTTPS share type.
+  Use HTTP only on an explicitly approved isolated lab network.
+steps: |
+  1. Configure the approved share type, test server, and image path in
+     Image Redirection > Media Redirection General Settings.
+  2. Select the ISO in Remote Images and start redirection. Confirm
+     the image in Active Redirections.
+  3. Disconnect the host's physical monitors, keyboards, and mice.
+  4. Through KVM, boot from the image, install Ubuntu, reboot from the
+     installed disk, complete first-boot setup, and log in.
+  5. Record results separately for every approved share type.
+verification: |
+  The selected remote image is available as bootable media and the
+  full headless installation completes successfully.
+---
+unit: job
+plugin: manual
+category_id: installation
+id: sutton-bmc/redirected_media
+summary: 18. Read and safely remove redirected installation media
+purpose: 'Priority: P1. Repeat for all approved installation-media redirection paths.'
+steps: |
+  1. Run lsblk before redirection and record the output.
+  2. Start the selected redirection and check Active Redirections.
+  3. Run lsblk -o NAME,TYPE,SIZE,FSTYPE,LABEL,MOUNTPOINTS to identify
+     the newly added device.
+  4. Read a known file via the desktop or a read-only mount.
+  5. Unmount or eject the media in Ubuntu, stop redirection, and
+     check the device state again.
+verification: |
+  Ubuntu detects and reads the selected image, and Active Redirections
+  identifies the image in use. Media is safely removed.
+---
+unit: job
+plugin: manual
+category_id: installation
+id: sutton-bmc/kvm_install_recovery
+summary: 19. Recover an installation after KVM video interruption
+purpose: 'Priority: P1. Repeat for all headless installation configurations.'
+steps: |
+  1. Start installing Ubuntu through KVM.
+  2. At a safe stage, interrupt only the KVM video session. Use Stop
+     KVM only if it leaves installation media attached.
+  3. Relaunch KVM and resume keyboard and mouse input.
+  4. If the media detached, reattach the same image and follow the
+     installer's supported recovery procedure; restart only if necessary.
+  5. Complete installation and first login.
+verification: |
+  After a video-only interruption, installation continues on
+  reconnection without unrecoverable video or input failure.
+---
+unit: job
+plugin: manual
+category_id: installation
+id: sutton-bmc/boot_without_media
+summary: 20. Boot installed Ubuntu without redirected media
+purpose: 'Priority: P1. Repeat for every successful remote installation path.'
+steps: |
+  1. Safely stop installation-media redirection.
+  2. Select the Ubuntu installation disk as boot device.
+  3. Reboot through KVM, observe boot and login, and log in.
+  4. Check /etc/os-release for the installed distribution and version.
+verification: |
+  Ubuntu boots from the installed disk without the client ISO,
+  BMC-local image, or remote share, and KVM shows a usable login
+  screen or desktop.

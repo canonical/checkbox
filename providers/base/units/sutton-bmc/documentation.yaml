@@ -1,0 +1,15 @@
+unit: job
+plugin: manual
+category_id: documentation
+id: sutton-bmc/user_guide
+summary: 14. Open the installed ThinkStation BMC user guide
+purpose: 'Priority: P1. Test the production Ubuntu image.'
+steps: |
+  1. Sign in as a newly created standard Ubuntu user.
+  2. Follow the access path in the release documentation to find
+     the ThinkStation BMC user guide installed in the image.
+  3. Open it with the normal document viewer. Check that its edition
+     and content match the approved image baseline and are readable.
+verification: |
+  The correct BMC guide can be found and read without searching
+  the web.

@@ -1,0 +1,95 @@
+id: sutton-bmc-test-plan
+unit: test plan
+name: Sutton BMC test plan
+description: |
+  Cases 1-4 and 6-13 compare BMC Web UI data with the Ubuntu host.
+  For these checks, sign in to that host's BMC with read access.
+  Keep the host powered on. Do not change settings or clear logs.
+
+  Case 1 runs automatically. Cases 2-4 read its saved results; rerun
+  Case 1 to refresh them. Cases 6-13 read the host independently.
+  For Cases 2-4 and 6-13, open the indicated page, run the Checkbox
+  command when prompted, then compare the output before choosing a result.
+
+  A successful command alone is not a pass. If a query fails, record the
+  error and rerun after correcting the cause. Fail if it still fails.
+  Skip only when the feature is unsupported or no reliable comparison
+  is possible. Explain each skip. For mismatches, record the field,
+  local value and Web UI value. Redact identifiers and network addresses.
+
+  Case 5 checks FreeIPMI tools on each production Ubuntu image.
+  Run the commands manually before installing any missing packages.
+
+  Case 14 checks the installed ThinkStation BMC user guide on the
+  production Ubuntu image. It requires no BMC login or Checkbox command.
+
+  Cases 15-17 and 19 are manual Ubuntu installations that require a reboot.
+  Use an approved installation target and save previous results off
+  the target disk before reinstalling. Record each GPU display path
+  or remote share type separately.
+
+  Case 18 checks media redirection and safe removal in Ubuntu. Case 19
+  checks recovery during installation after a KVM video interruption.
+  Run Case 20 after each successful remote installation to verify that
+  Ubuntu boots from the installed disk with redirection stopped.
+
+  Cases 21-23 check local GPU drivers and displays. Case 24 reviews
+  graphics test selection and skip reasons. Case 25 checks the ASPEED
+  ast driver through KVM. Record each approved configuration separately.
+
+  Cases 26-30 check KVM video and input. The client runs the browser;
+  the host is the Ubuntu system under test. Case 26 includes shutdown
+  and reboot. In Case 30, keep the host running while reconnecting.
+
+  Save work and keep evidence off the DUT before Cases 31-39.
+  For Cases 31-35, perform the BMC action first. After Ubuntu boots,
+  resume the session and run the job to collect evidence. Compare
+  timestamps in the same time zone. For Case 32, ensure the previous
+  boot's journal will survive shutdown. Use only approved lab scenarios.
+
+  Cases 36 and 38 automatically power off or reboot the host. Run
+  Cases 36-37 only on systems approved for RTC wake from power-off.
+  Resume the same Checkbox session if it does not restart automatically.
+  Cases 37 and 39 compare local IPMI snapshots, not remote power control.
+  For Case 37, verify the power transition separately with BMC or PDU logs.
+include:
+  - sutton-bmc/inband-collect
+  - sutton-bmc/firmware-network-display
+  - sutton-bmc/sensor-monitoring
+  - sutton-bmc/event-log
+  - sutton-bmc/freeipmi_tools
+  - sutton-bmc/system-info
+  - sutton-bmc/processor
+  - sutton-bmc/memory-controller
+  - sutton-bmc/baseboard
+  - sutton-bmc/pcie-device
+  - sutton-bmc/pcie-function
+  - sutton-bmc/storage
+  - sutton-bmc/fru-information
+  - sutton-bmc/user_guide
+  - sutton-bmc/local_install
+  - sutton-bmc/headless_usb_install
+  - sutton-bmc/remote_image_install
+  - sutton-bmc/redirected_media
+  - sutton-bmc/kvm_install_recovery
+  - sutton-bmc/boot_without_media
+  - sutton-bmc/gpu_drivers
+  - sutton-bmc/mirror_displays
+  - sutton-bmc/join_displays
+  - sutton-bmc/graphics_test_selection
+  - sutton-bmc/ast_driver
+  - sutton-bmc/kvm_lifecycle
+  - sutton-bmc/physical_keyboard
+  - sutton-bmc/virtual_keyboard
+  - sutton-bmc/relative_mouse
+  - sutton-bmc/kvm_input_recovery
+  - sutton-bmc/remote_power_on
+  - sutton-bmc/orderly_shutdown
+  - sutton-bmc/hard_reset
+  - sutton-bmc/power_cycle
+  - sutton-bmc/hang_recovery
+  - rtc
+  - sutton-bmc/ipmi_pre_cold_boot
+  - sutton-bmc/ipmi_cold_boot
+  - sutton-bmc/ipmi_pre_reboot
+  - sutton-bmc/ipmi_reboot

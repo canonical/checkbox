@@ -1,0 +1,40 @@
+unit: job
+plugin: shell
+category_id: power-management
+id: sutton-bmc/ipmi_pre_cold_boot
+group: sutton-bmc-ipmi-cold-boot
+user: root
+requires:
+  rtc.state == 'supported'
+  rtc.wakealarm == 'supported'
+_summary: 36. Record local IPMI state and cold reboot with RTC
+_purpose:
+  Automatically record the local BMC identity, power off the DUT, and
+  wake it using RTC. This does not test BMC remote power control.
+command:
+  LC_ALL=C sutton_bmc_boot.py ipmi-cold-boot before || exit 1
+  rtcwake -v -d "${RTC_DEVICE_FILE:-rtc0}" --mode no -s "${COLD_REBOOT_DELAY:-120}" || exit 1
+  sleep 5
+  rtcwake -v -d "${RTC_DEVICE_FILE:-rtc0}" -m show || exit 1
+  sleep 5
+  systemctl poweroff -i
+flags: preserve-locale noreturn autorestart
+environ: PLAINBOX_SESSION_SHARE COLD_REBOOT_DELAY RTC_DEVICE_FILE
+estimated_duration: 300
+
+unit: job
+plugin: shell
+category_id: power-management
+id: sutton-bmc/ipmi_pre_reboot
+group: sutton-bmc-ipmi-reboot
+user: root
+_summary: 38. Record local IPMI state and reboot Ubuntu
+_purpose:
+  Automatically record the local BMC identity and chassis status before
+  a normal Ubuntu reboot.
+command:
+  LC_ALL=C sutton_bmc_boot.py ipmi-reboot before || exit 1
+  systemctl reboot -i
+environ: PLAINBOX_SESSION_SHARE
+flags: preserve-locale noreturn autorestart
+estimated_duration: 180

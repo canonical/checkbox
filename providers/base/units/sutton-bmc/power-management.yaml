@@ -1,0 +1,207 @@
+unit: job
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/remote_power_on
+summary: 31. Power on remotely from supported host off states
+purpose: |
+  Priority: P1. Repeat for approved off states with a powered,
+  reachable BMC.
+steps: |
+  1. Before starting this job, put the host in an approved off state.
+     Record evidence that it is off while the BMC remains reachable.
+  2. From the BMC, select Power ON Server in KVM or Power On in
+     Power Control. Confirm the action and record its time.
+  3. Observe Ubuntu boot and login through KVM. Record the time at
+     which the login screen appears and the BMC power state.
+  4. After logging in to Ubuntu, start this job to record the host
+     boot time and boot ID. Repeat and record results separately
+     for every applicable off state.
+command: |
+  printf 'Observation time: '
+  date -Is || exit 1
+  printf 'Ubuntu boot time: '
+  uptime -s || exit 1
+  printf 'Ubuntu boot ID: '
+  cat /proc/sys/kernel/random/boot_id
+verification: |
+  Confirm from the BMC and KVM evidence that the host was off,
+  powered on remotely, and reached the Ubuntu login screen within
+  the approved deadline. The BMC must report powered on, and the
+  recorded Ubuntu boot time must agree with the power-on event.
+  Do not mark the test as passed if any applicable off state fails.
+---
+unit: job
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/orderly_shutdown
+user: root
+summary: 32. Shut down Ubuntu with BMC orderly shutdown
+purpose: 'Priority: P1. Requires support for orderly shutdown.'
+steps: |
+  1. Before starting this job, save work and record the current
+     boot ID from /proc/sys/kernel/random/boot_id and host state.
+  2. Select Orderly Shutdown in KVM. Observe Ubuntu shutdown,
+     confirm the host powers off, and record the BMC's Off state.
+  3. Power on the host again and confirm that Ubuntu boots normally.
+  4. Resume Checkbox and start this job to inspect the boot IDs
+     and journal entries from the previous boot.
+command: |
+  printf 'Current boot ID: '
+  cat /proc/sys/kernel/random/boot_id || exit 1
+  journalctl --list-boots --no-pager || exit 1
+  journalctl --boot=-1 --no-pager -n 100
+verification: |
+  Confirm that the previous boot ID matches the one recorded before
+  shutdown and the current boot ID is different. Review the previous
+  boot's journal for an orderly shutdown without a hang or errors.
+  The BMC must have reported Off, and Ubuntu must boot normally
+  afterward. Do not mark the test as passed if the evidence is missing.
+---
+unit: job
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/hard_reset
+user: root
+summary: 33. Hard reset and recover Ubuntu
+purpose: 'Priority: P1. Requires support for hard reset.'
+steps: |
+  1. Before starting this job, record the BMC power state and boot ID
+     from /proc/sys/kernel/random/boot_id.
+  2. Select Reset Server in KVM or Hard Reset in Power Control,
+     confirm the action, and record its time.
+  3. Observe the reset, boot, and Ubuntu login through KVM. Record
+     whether the BMC reported any host power-off and its final state.
+  4. After logging in to Ubuntu, resume Checkbox and start this job
+     to collect the new boot ID, boot time, and current-boot errors.
+command: |
+  printf 'Observation time: '
+  date -Is || exit 1
+  printf 'Ubuntu boot time: '
+  uptime -s || exit 1
+  printf 'Ubuntu boot ID: '
+  cat /proc/sys/kernel/random/boot_id || exit 1
+  printf 'Current-boot errors:\n'
+  journalctl --boot=0 --no-pager -p err
+verification: |
+  Confirm from BMC and KVM evidence that a warm reset occurred without
+  powering off. The boot ID must differ from the recorded value, Ubuntu
+  must reach login within the approved deadline, and the BMC must report
+  powered on. Review the current-boot log for persistent boot or storage
+  errors; a clean, orderly OS shutdown is not required for a hard reset.
+---
+unit: job
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/power_cycle
+user: root
+summary: 34. Power cycle and recover Ubuntu
+purpose: 'Priority: P1. Requires support for power cycling.'
+steps: |
+  1. Before starting this job, record the running state and boot ID
+     from /proc/sys/kernel/random/boot_id.
+  2. Select Power Cycle Server in KVM or Power Cycle in Power
+     Control, confirm the action, and record its time.
+  3. Observe the actual host power-off and power-on sequence,
+     Ubuntu boot, and login through KVM. Record the final BMC state.
+  4. After logging in to Ubuntu, resume Checkbox and start this job
+     to collect the new boot ID, boot time, and current-boot errors.
+command: |
+  printf 'Observation time: '
+  date -Is || exit 1
+  printf 'Ubuntu boot time: '
+  uptime -s || exit 1
+  printf 'Ubuntu boot ID: '
+  cat /proc/sys/kernel/random/boot_id || exit 1
+  printf 'Current-boot errors:\n'
+  journalctl --boot=0 --no-pager -p err
+verification: |
+  Confirm from BMC and KVM evidence that the host powered off and
+  back on, rather than performing a warm reset. The boot ID must
+  differ from the recorded value, Ubuntu must reach login, and the
+  BMC must report powered on. Review the current-boot log for
+  persistent boot or storage errors. A clean OS shutdown is not
+  required for a power cycle.
+---
+unit: job
+plugin: user-interact-verify
+category_id: power-management
+id: sutton-bmc/hang_recovery
+user: root
+summary: 35. Recover a hung host through the BMC
+purpose: |
+  Priority: P1. Use only approved lab fault scenarios and
+  platform-supported recovery actions.
+steps: |
+  1. Before starting this job, record the boot ID from
+     /proc/sys/kernel/random/boot_id and verify KVM and BMC
+     power-state access.
+  2. Induce an OS hang only by an approved lab procedure. Record
+     the method, confirm BMC reachability, and capture KVM output,
+     which may freeze while the host is hung.
+  3. Use Hard Reset or Power Cycle as required by the scenario.
+     Observe Ubuntu boot and login; verify KVM video and input recover.
+  4. Resume Checkbox and start this job to collect the new boot ID
+     and current-boot errors. Inspect any preserved previous-boot
+     logs and repeat for each approved fault and recovery combination.
+command: |
+  printf 'Observation time: '
+  date -Is || exit 1
+  printf 'Ubuntu boot time: '
+  uptime -s || exit 1
+  printf 'Ubuntu boot ID: '
+  cat /proc/sys/kernel/random/boot_id || exit 1
+  journalctl --list-boots --no-pager || exit 1
+  printf 'Current-boot errors:\n'
+  journalctl --boot=0 --no-pager -p err
+verification: |
+  Confirm from independent BMC and KVM evidence that the BMC remained
+  reachable during the OS hang and performed the approved recovery.
+  The boot ID must change, Ubuntu must reach a usable login screen,
+  and video and input must work after recovery. Review preserved logs,
+  when available, and current-boot errors. Frozen KVM video during
+  the hang is acceptable, but post-recovery failure is not.
+---
+unit: job
+plugin: shell
+category_id: power-management
+id: sutton-bmc/ipmi_cold_boot
+group: sutton-bmc-ipmi-cold-boot
+after:
+  - sutton-bmc/ipmi_pre_cold_boot
+user: root
+summary: 37. Compare local IPMI state after RTC cold reboot
+purpose: |
+  Check that the host boot ID changed and the local BMC identity and
+  firmware are unchanged after RTC power-off and wake.
+requires:
+  - rtc.state == 'supported'
+  - rtc.wakealarm == 'supported'
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: LC_ALL=C sutton_bmc_boot.py ipmi-cold-boot after
+verification: |
+  The pre-boot and post-boot snapshots are in PLAINBOX_SESSION_SHARE.
+  A changed boot ID and matching BMC identity do not prove physical
+  power-off: inspect independent BMC or PDU power-event evidence to
+  confirm that the host really powered off before RTC woke it.
+---
+unit: job
+plugin: shell
+category_id: power-management
+id: sutton-bmc/ipmi_reboot
+group: sutton-bmc-ipmi-reboot
+after:
+  - sutton-bmc/ipmi_pre_reboot
+user: root
+summary: 39. Compare local IPMI state after normal reboot
+purpose: |
+  Check local IPMI accessibility, boot ID, BMC identity and chassis
+  status after a normal Ubuntu reboot.
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: LC_ALL=C sutton_bmc_boot.py ipmi-reboot after
+verification: |
+  The two snapshots in PLAINBOX_SESSION_SHARE must show different
+  host boot IDs and matching BMC identity and firmware. Local
+  bmc-info and ipmi-chassis --get-status must succeed on both boots
+  without network credentials or manual driver loading.

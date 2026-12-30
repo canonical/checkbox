@@ -5,7 +5,6 @@ import ipaddress
 import subprocess
 from typing import NamedTuple, Sequence
 
-
 IPMI_DRIVER = ("--driver-type=OPENIPMI", "--driver-device=/dev/ipmi0")
 
 

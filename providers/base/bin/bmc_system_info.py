@@ -4,7 +4,6 @@
 import subprocess
 from pathlib import Path
 
-
 DMI_ROOT = Path("/sys/class/dmi/id")
 
 

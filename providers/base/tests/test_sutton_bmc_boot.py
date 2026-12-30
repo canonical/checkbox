@@ -7,7 +7,6 @@ from unittest.mock import patch
 
 import sutton_bmc_boot
 
-
 INFO = """Device ID : 32
 Manufacturer ID : Reserved (0)
 Product ID : 514

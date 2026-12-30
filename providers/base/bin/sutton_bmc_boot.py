@@ -8,7 +8,6 @@ import subprocess
 from pathlib import Path
 from uuid import UUID
 
-
 BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 IDENTITY = ("Device ID", "Manufacturer ID", "Product ID", "Firmware Revision")
 IPMI_DRIVER = ("--driver-type=OPENIPMI", "--driver-device=/dev/ipmi0")

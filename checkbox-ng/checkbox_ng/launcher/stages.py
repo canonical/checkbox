@@ -32,6 +32,7 @@ import functools
 
 from plainbox.abc import IJobResult
 from plainbox.i18n import pgettext as C_
+from plainbox.impl import pod
 from plainbox.impl.config import Configuration
 from plainbox.impl.result import JobResultBuilder
 from plainbox.impl.result import tr_outcome
@@ -218,6 +219,8 @@ class MainLoopStage(CheckboxUiStage):
                     ui.notify_about_verification(job)
                     self._interaction_callback(job, job_state, result_builder)
                 except ReRunJob:
+                    # Leave the outcome unset so the job is rerun on resume.
+                    result_builder.outcome = pod.UNSET
                     self.sa.use_job_result(job.id, result_builder.get_result())
                     continue
             break

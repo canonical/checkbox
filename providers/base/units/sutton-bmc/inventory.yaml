@@ -8,7 +8,8 @@ purpose: |
   Confirm that the BMC describes this Ubuntu host, not another system,
   and that the displayed BIOS version and chassis status are current.
 steps: |
-  1. Open System Inventory > System Info. Run the Checkbox command.
+  1. Open System Inventory > System Info. Run the Checkbox command
+     and open the private report on the DUT.
      Match the system SerialNumber or UUID. Do not use a board or FRU
      serial number. If neither identifier is available, confirm the host
      using its model and a unique chassis AssetTag.
@@ -22,7 +23,11 @@ verification: |
   Fail if an identifier conflicts or a BIOS or chassis value still differs
   after refresh. Skip if there is no reliable identifier on both sides.
   Record the field name but redact serial numbers and UUIDs.
-command: LC_ALL=C bmc_system_info.py
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_system_info.py
 ---
 id: sutton-bmc/processor
 unit: job
@@ -58,7 +63,8 @@ purpose: |
   Verify that the BMC reports the correct memory module in each populated
   slot. Compare individual modules, not the total memory usable by Ubuntu.
 steps: |
-  1. Open System Inventory > Memory Controller. Run the Checkbox command.
+  1. Open System Inventory > Memory Controller. Run the Checkbox command
+     and open the private report on the DUT.
      Match each installed module by Device Locator (also shown as Name).
      Ignore empty slots and do not use the local SMBIOS Id as a BMC ID.
   2. Compare capacity in MiB (1 GiB = 1024 MiB), manufacturer, part and
@@ -69,9 +75,13 @@ steps: |
 verification: |
   Pass if populated slots, capacities and comparable module details agree.
   Fail for an extra or missing module or a mismatch in equivalent units.
-  Report the slot and both values with units. Note unavailable fields or
+  Report the slot and differing field. Omit serial numbers. Note missing or
   incompatible units separately. Skip if no modules can be paired reliably.
-command: LC_ALL=C bmc_dmi.py memory
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_dmi.py memory
 ---
 id: sutton-bmc/baseboard
 unit: job
@@ -84,7 +94,8 @@ purpose: |
   interfaces, not the host motherboard firmware or Ubuntu interfaces.
 steps: |
   1. Open System Inventory > Baseboard and run the Checkbox command.
-     In Baseboard Info, compare FirmwareVersion with the BMC revision.
+     Open the private report on the DUT. In Baseboard Info, compare
+     FirmwareVersion with the BMC revision.
      Do not append the vendor-specific auxiliary value as a patch number.
   2. In Network Interfaces Info, match each LAN interface by MAC address,
      then compare its assigned IPv4 address. LAN numbers are IPMI channel
@@ -99,7 +110,11 @@ verification: |
   values from the comparison. Fail for a conflicting revision or a
   persistent address mismatch on a matched interface. Record its label
   and the field. Skip if no management interface can be identified.
-command: LC_ALL=C bmc_baseboard.py
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_baseboard.py
 ---
 id: sutton-bmc/pcie-device
 unit: job
@@ -163,8 +178,9 @@ purpose: |
   Verify that the BMC identifies the host's drives and NVMe controllers
   correctly. A controller can expose more than one storage namespace.
 steps: |
-  1. Open System Inventory > Storage and run the Checkbox command. Match
-     drives by serial number and model, not row order or Linux name.
+  1. Open System Inventory > Storage and run the Checkbox command.
+     Open the private report on the DUT. Match drives by serial number
+     and model, not row order or Linux name.
      For multiple namespaces on one NVMe controller, also match the
      namespace ID (NSID). Do not count each namespace as a controller.
   2. Compare manufacturer, protocol, model and media type. Revision is
@@ -180,7 +196,11 @@ verification: |
   Report the model, NSID if applicable and differing field. Do not fail
   solely for BMC-only virtual media. Skip if the feature is unsupported
   or no devices can be identified reliably on both sides.
-command: LC_ALL=C bmc_storage.py
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_storage.py
 ---
 id: sutton-bmc/fru-information
 unit: job
@@ -192,7 +212,8 @@ purpose: |
   Verify that the product details shown for each BMC FRU match its
   local IPMI Product Information Area, not the board or chassis area.
 steps: |
-  1. Open FRU Information and run the Checkbox command. Under Available
+  1. Open FRU Information and run the Checkbox command.
+     Open the private report on the DUT. Under Available
      FRU Devices, select each device ID in turn. Read Product Information.
   2. Match the local record by Product Name and Product Serial Number,
      not row order or board serial number. If the serial is unavailable,
@@ -209,4 +230,8 @@ verification: |
   FRU device ID and field name, redacting serial numbers and asset tags.
   Skip if FRU product information is unsupported or no record can be
   identified reliably. Explain which identifying fields were unavailable.
-command: LC_ALL=C bmc_fru.py
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_fru.py

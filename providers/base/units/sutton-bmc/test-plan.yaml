@@ -11,11 +11,20 @@ description: |
   For Cases 2-4 and 6-13, open the indicated page, run the Checkbox
   command when prompted, then compare the output before choosing a result.
 
+  Cases 1, 2, 6, 8, 9, 12, 13 and 31-35 print a private file path
+  instead of capturing identifiers, addresses or logs in the results.
+  On the DUT, use an authorized terminal to read the file with
+  sudo cat -- PATH, replacing PATH with the exact path shown by Checkbox.
+  For Case 1, use this log only to diagnose collection failures.
+  For the other cases, compare the private report before choosing a
+  result. Read it before the next reboot and remove it after comparison.
+  Do not attach these files or paste their contents into comments.
+
   A successful command alone is not a pass. If a query fails, record the
   error and rerun after correcting the cause. Fail if it still fails.
   Skip only when the feature is unsupported or no reliable comparison
-  is possible. Explain each skip. For mismatches, record the field,
-  local value and Web UI value. Redact identifiers and network addresses.
+  is possible. Explain each skip. For mismatches, record the field and
+  only non-sensitive values. Omit identifiers and network addresses.
 
   Case 5 checks FreeIPMI tools on each production Ubuntu image.
   Run the commands manually before installing any missing packages.
@@ -41,9 +50,9 @@ description: |
   the host is the Ubuntu system under test. Case 26 includes shutdown
   and reboot. In Case 30, keep the host running while reconnecting.
 
-  Save work and keep evidence off the DUT before Cases 31-39.
+  Save work and keep only redacted notes off the DUT before Cases 31-39.
   For Cases 31-35, perform the BMC action first. After Ubuntu boots,
-  resume the session and run the job to collect evidence. Compare
+  resume the session, run the job and read its private report. Compare
   timestamps in the same time zone. For Case 32, ensure the previous
   boot's journal will survive shutdown. Use only approved lab scenarios.
 

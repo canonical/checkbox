@@ -11,7 +11,7 @@ steps: |
   1. Run the plan on the Ubuntu host under test, not the browser host.
      The host needs FreeIPMI tools and the local /dev/ipmi0 device.
   2. Checkbox runs read-only queries as root. No Web UI action is needed.
-     Check the job output for failed queries.
+     If collection fails, inspect the private log on the host.
   3. Rerunning this job replaces the saved results. Repeat the affected
      comparisons in Cases 2-4 after collecting a new snapshot.
 verification: |
@@ -22,19 +22,23 @@ verification: |
 environ:
   - PLAINBOX_SESSION_SHARE
 command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private collection log on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
   LC_ALL=C bmc_inband.py collect "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
 ---
 id: sutton-bmc/firmware-network-display
 unit: job
 plugin: user-interact-verify
+user: root
 category_id: in-band-ipmi
 summary: 2. Check BMC firmware and management addresses on the Dashboard
 purpose: |
   Verify the running BMC firmware and the management interface used to
   reach the BMC. Do not compare the host BIOS or Ubuntu network settings.
 steps: |
-  1. Open Dashboard > Firmware Information. Run the Checkbox command to
-     display the Case 1 snapshot. Compare the BMC firmware revision.
+  1. Open Dashboard > Firmware Information. Run the Checkbox command and
+     open the private report on the DUT. Compare the BMC firmware revision.
      The auxiliary firmware revision is vendor-specific. Do not append
      it to the standard firmware revision as a patch number.
   2. In Network Information, find the management interface by MAC address,
@@ -44,19 +48,23 @@ steps: |
 verification: |
   Pass if the BMC revision, management MAC, IPv4 mode and address match.
   If settings changed, rerun Case 1 and this check.
-  Fail if a required field remains missing, the
-  management interface cannot be found or a difference persists.
+  Fail if a required field remains missing, the management interface
+  cannot be found or a difference persists.
   Skip if the Dashboard is unsupported. Record the reason.
 depends:
   - sutton-bmc/inband-collect
 environ:
   - PLAINBOX_SESSION_SHARE
 command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
   bmc_inband.py firmware-network "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
 ---
 id: sutton-bmc/sensor-monitoring
 unit: job
 plugin: user-interact-verify
+user: root
 category_id: in-band-ipmi
 summary: 3. Compare live BMC sensor readings with the IPMI snapshot
 purpose: |
@@ -88,6 +96,7 @@ command: |
 id: sutton-bmc/event-log
 unit: job
 plugin: user-interact-verify
+user: root
 category_id: in-band-ipmi
 summary: 4. Compare System Event Log usage and free space by sensor
 purpose: |

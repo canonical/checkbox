@@ -17,6 +17,9 @@ steps: |
      boot time and boot ID. Repeat and record results separately
      for every applicable off state.
 command: |
+  report=$(mktemp /tmp/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
   printf 'Observation time: '
   date -Is || exit 1
   printf 'Ubuntu boot time: '
@@ -46,6 +49,9 @@ steps: |
   4. Resume Checkbox and start this job to inspect the boot IDs
      and journal entries from the previous boot.
 command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
   printf 'Current boot ID: '
   cat /proc/sys/kernel/random/boot_id || exit 1
   journalctl --list-boots --no-pager || exit 1
@@ -74,6 +80,9 @@ steps: |
   4. After logging in to Ubuntu, resume Checkbox and start this job
      to collect the new boot ID, boot time, and current-boot errors.
 command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
   printf 'Observation time: '
   date -Is || exit 1
   printf 'Ubuntu boot time: '
@@ -106,6 +115,9 @@ steps: |
   4. After logging in to Ubuntu, resume Checkbox and start this job
      to collect the new boot ID, boot time, and current-boot errors.
 command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
   printf 'Observation time: '
   date -Is || exit 1
   printf 'Ubuntu boot time: '
@@ -144,6 +156,9 @@ steps: |
      and current-boot errors. Inspect any preserved previous-boot
      logs and repeat for each approved fault and recovery combination.
 command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
   printf 'Observation time: '
   date -Is || exit 1
   printf 'Ubuntu boot time: '

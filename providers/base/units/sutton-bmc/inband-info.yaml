@@ -1,0 +1,144 @@
+id: sutton-bmc/inband-collect
+unit: job
+plugin: shell
+user: root
+category_id: in-band-ipmi
+summary: 1. Collect a local IPMI snapshot for Cases 2-4
+purpose: |
+  Capture BMC firmware, IPv4 management settings, sensor readings and
+  System Event Log (SEL) usage for comparison in this Checkbox session.
+steps: |
+  1. Run the plan on the Ubuntu host under test, not the browser host.
+     The host needs FreeIPMI tools and the local /dev/ipmi0 device.
+  2. Checkbox runs read-only queries as root. No Web UI action is needed.
+     If collection fails, inspect the private log on the host.
+  3. Rerunning this job replaces the saved results. Repeat the affected
+     comparisons in Cases 2-4 after collecting a new snapshot.
+verification: |
+  Checkbox passes this job when all reports are collected and saved.
+  This does not establish that the Web UI matches the reports.
+  If a query failed, correct the problem and rerun this job before
+  relying on the affected report.
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private collection log on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_inband.py collect "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
+---
+id: sutton-bmc/firmware-network-display
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 2. Check BMC firmware and management addresses on the Dashboard
+purpose: |
+  Verify the running BMC firmware and the management interface used to
+  reach the BMC. Do not compare the host BIOS or Ubuntu network settings.
+steps: |
+  1. Open Dashboard > Firmware Information. Run the Checkbox command and
+     open the private report on the DUT. Compare the BMC firmware revision.
+     The auxiliary firmware revision is vendor-specific. Do not append
+     it to the standard firmware revision as a patch number.
+  2. In Network Information, find the management interface by MAC address,
+     not row number. Ignore MAC letter case and colon versus hyphen.
+     Compare V4 Network Mode (DHCP or static) and the IPv4 address.
+     Do not edit network settings.
+verification: |
+  Pass if the BMC revision, management MAC, IPv4 mode and address match.
+  If settings changed, rerun Case 1 and this check.
+  Fail if a required field remains missing, the management interface
+  cannot be found or a difference persists.
+  Skip if the Dashboard is unsupported. Record the reason.
+depends:
+  - sutton-bmc/inband-collect
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  bmc_inband.py firmware-network "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
+---
+id: sutton-bmc/sensor-monitoring
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 3. Compare live BMC sensor readings with the IPMI snapshot
+purpose: |
+  Check that the Web UI shows the expected sensors and reports readings
+  in the correct units for the installed hardware.
+steps: |
+  1. Open Dashboard > Sensor Monitoring. Run the Checkbox command to
+     display Name and Reading from Case 1. Open Sensor for details.
+  2. Match sensors by name and component, not row order. Compare readings
+     in the same units. Zero is a reading; N/A means no reading was
+     reported. A value starting with 0x is a state bitmask, not a speed
+     or temperature. Compare states only when their mapping is known.
+  3. For changing readings, refresh the Web UI and rerun Case 1 and this
+     check under the same load. Use the platform's documented tolerance
+     if available. Do not invent a tolerance.
+verification: |
+  Pass if expected sensors are present and readings and units agree
+  after refresh or within the documented tolerance. Fail for a missing
+  expected sensor, wrong unit or persistent unexplained difference.
+  Record the sensor name, both readings and units. Skip if no sensor
+  can be matched reliably, and explain why.
+depends:
+  - sutton-bmc/inband-collect
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: |
+  bmc_inband.py sensors "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
+---
+id: sutton-bmc/event-log
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 4. Compare System Event Log usage and free space by sensor
+purpose: |
+  Verify how much of the total System Event Log (SEL) capacity each
+  sensor occupies and how much space remains free.
+steps: |
+  1. Open Dashboard > Event Log. Locate the usage chart, not the graph
+     of event counts by date. Run the Checkbox command for Case 1 data.
+  2. Compare Free Space and each sensor's share of total capacity at
+     the precision shown in the UI. The "Unnamed" group contains records
+     without a usable sensor name. An empty log has 100% free space.
+  3. If values differ, open Logs & Reports > IPMI Event Log. Check for
+     new entries since collection. Refresh the chart, rerun Case 1 and
+     repeat this check. Do not clear the log or generate test events.
+verification: |
+  Pass if all shares and free space agree after rounding. Fail if usage
+  cannot be calculated after a fresh collection or a mismatch persists.
+  Record the affected group and both percentages. Skip if the BMC does
+  not provide a usage chart; event counts alone cannot verify capacity.
+depends:
+  - sutton-bmc/inband-collect
+environ:
+  - PLAINBOX_SESSION_SHARE
+command: |
+  bmc_inband.py event-log "$PLAINBOX_SESSION_SHARE/sutton-bmc.json"
+---
+unit: job
+plugin: manual
+category_id: in-band-ipmi
+id: sutton-bmc/freeipmi_tools
+summary: 5. Check FreeIPMI tools in the production image
+purpose: |
+  Priority: P1. Verify that every target production Ubuntu image
+  includes the required FreeIPMI tools without installing extra packages.
+steps: |
+  1. On the Ubuntu host, record the image build ID and Ubuntu release.
+     Run dpkg-query -W freeipmi-tools and record the package version.
+  2. Run command -v for each tool: bmc-info, ipmi-sensors, ipmi-sel,
+     ipmi-fru and ipmi-chassis. Record each executable path.
+  3. Run each tool with --version (for example, bmc-info --version)
+     and record its version or any error.
+verification: |
+  Pass if freeipmi-tools is installed and all five commands resolve
+  to executables and report their versions. Fail if the package or
+  any command is missing or a version query fails.

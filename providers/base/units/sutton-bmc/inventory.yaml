@@ -1,0 +1,237 @@
+id: sutton-bmc/system-info
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 6. Check host identity, BIOS version and chassis power state
+purpose: |
+  Confirm that the BMC describes this Ubuntu host, not another system,
+  and that the displayed BIOS version and chassis status are current.
+steps: |
+  1. Open System Inventory > System Info. Run the Checkbox command
+     and open the private report on the DUT.
+     Match the system SerialNumber or UUID. Do not use a board or FRU
+     serial number. If neither identifier is available, confirm the host
+     using its model and a unique chassis AssetTag.
+  2. Compare Manufacturer, Model, AssetTag and BiosVersion. Name and Model
+     both use the SMBIOS product name. BiosVersion is the host BIOS.
+  3. Compare PowerState while the host remains on. IndicatorLED is the
+     IPMI chassis identify state, not an observed blink pattern. Do not
+     toggle the LED or power. N/A is unavailable, not an empty UI value.
+verification: |
+  Pass if the host is uniquely identified and the available values agree.
+  Fail if an identifier conflicts or a BIOS or chassis value still differs
+  after refresh. Skip if there is no reliable identifier on both sides.
+  Record the field name but redact serial numbers and UUIDs.
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_system_info.py
+---
+id: sutton-bmc/processor
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 7. Check installed processors by physical socket
+purpose: |
+  Detect missing processors or incorrect CPU specifications in the BMC
+  inventory using the host's SMBIOS Type 4 records.
+steps: |
+  1. Open System Inventory > Processor. Run the Checkbox command. Count
+     populated sockets, including disabled CPUs. Exclude empty sockets.
+  2. Match Socket or Name to the physical socket label. Id is a local
+     SMBIOS handle, not a BMC ID. Do not match processors by row order.
+  3. Compare manufacturer, model, architecture, processor type, family
+     and state. Compare MaxSpeedMHz with maximum speed, not current speed.
+     Compare TotalCores per socket, not threads or the system-wide total.
+verification: |
+  Pass if each populated socket has a matching CPU and comparable fields
+  agree. Fail for an extra or missing CPU or a persistent difference.
+  Record the socket, field and both values. N/A is not zero. Skip if the
+  platform provides no reliable way to identify the processor sockets.
+command: LC_ALL=C bmc_dmi.py processor
+---
+id: sutton-bmc/memory-controller
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 8. Check installed memory modules by slot, capacity and speed
+purpose: |
+  Verify that the BMC reports the correct memory module in each populated
+  slot. Compare individual modules, not the total memory usable by Ubuntu.
+steps: |
+  1. Open System Inventory > Memory Controller. Run the Checkbox command
+     and open the private report on the DUT.
+     Match each installed module by Device Locator (also shown as Name).
+     Ignore empty slots and do not use the local SMBIOS Id as a BMC ID.
+  2. Compare capacity in MiB (1 GiB = 1024 MiB), manufacturer, part and
+     serial numbers, memory type and form factor (Description).
+  3. Compare OperatingSpeed with the configured speed and AllowedSpeed
+     with the maximum reported speed. Compare like units only. MT/s is
+     a transfer rate, not MHz. Do not assume the two speeds must match.
+verification: |
+  Pass if populated slots, capacities and comparable module details agree.
+  Fail for an extra or missing module or a mismatch in equivalent units.
+  Report the slot and differing field. Omit serial numbers. Note missing or
+  incompatible units separately. Skip if no modules can be paired reliably.
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_dmi.py memory
+---
+id: sutton-bmc/baseboard
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 9. Check BMC manager firmware and management interfaces
+purpose: |
+  Verify that Baseboard describes the BMC manager and its management
+  interfaces, not the host motherboard firmware or Ubuntu interfaces.
+steps: |
+  1. Open System Inventory > Baseboard and run the Checkbox command.
+     Open the private report on the DUT. In Baseboard Info, compare
+     FirmwareVersion with the BMC revision.
+     Do not append the vendor-specific auxiliary value as a patch number.
+  2. In Network Interfaces Info, match each LAN interface by MAC address,
+     then compare its assigned IPv4 address. LAN numbers are IPMI channel
+     IDs. Do not expect a separate BMC row for every bonded port.
+  3. If a USB row appears, compare its Redfish service address and
+     hostname with the BMC USB interface, not the host USB address.
+     This row requires a static SMBIOS Type 42 service matching the BMC
+     GUID. Its absence alone does not indicate a missing USB interface.
+verification: |
+  Pass if the firmware and identifiable management interfaces agree.
+  Exclude N/A fields, the labels Manager/BMC and inferred Enabled/On
+  values from the comparison. Fail for a conflicting revision or a
+  persistent address mismatch on a matched interface. Record its label
+  and the field. Skip if no management interface can be identified.
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_baseboard.py
+---
+id: sutton-bmc/pcie-device
+unit: job
+plugin: user-interact-verify
+category_id: in-band-ipmi
+summary: 10. Check PCIe devices by domain, bus and device number
+purpose: |
+  Verify that each populated PCIe device listed by the BMC matches a
+  device visible to Linux. Count a multifunction device only once.
+steps: |
+  1. Open System Inventory > PCIe Device and run the Checkbox command.
+     Exclude empty slots marked Absent. Match Name by hexadecimal
+     domain_bus_device. For example, 0000:80:1c.0 and 0000:80:1c.1
+     share the single device row 00_80_1C.
+  2. Compare Manufacturer and DeviceType. Manufacturer combines the
+     four-digit vendor ID and four-digit device ID of the lowest visible
+     function. A multifunction header can identify a MultiFunction
+     device even when only one function is visible.
+  3. Enabled means Linux enabled at least one function. Disabled still
+     means present. Do not compare NA fields or require the BMC to list
+     every Linux-only device.
+verification: |
+  Pass if populated BMC devices match and comparable fields agree.
+  Fail if an expected device is missing or its IDs or type conflict
+  after refresh. Record Name and the differing field. Skip if the page
+  is unsupported or there are no populated entries to compare.
+command: LC_ALL=C bmc_pcie.py device
+---
+id: sutton-bmc/pcie-function
+unit: job
+plugin: user-interact-verify
+category_id: in-band-ipmi
+summary: 11. Check individual PCIe functions and their parent devices
+purpose: |
+  Verify that each populated function is linked to the correct PCIe
+  device and has the class and identifiers reported by Linux.
+steps: |
+  1. Open System Inventory > PCIe Function and run the Checkbox command.
+     Unlike Case 10, compare each function separately. For example,
+     0000:80:1c.1 maps to Device Linked 00_80_1C and Function Id 1.
+  2. Match both fields together. Exclude rows marked Absent, not every
+     row with 00_00_00. Linux does not supply the BMC-specific Id or Name.
+  3. Compare Device Class, Class Code, Device Id, Vendor Id, Revision Id
+     and both subsystem IDs. Ignore hex letter case and the 0x prefix.
+     A zero ID is a value, not NA. State is Linux enablement for this
+     function only. Disabled does not mean Absent.
+verification: |
+  Pass if populated BMC functions match their parent and identifiers.
+  Fail for a missing expected function, wrong parent or conflicting class
+  or ID. Record Device Linked, Function Id and the differing values.
+  Skip if the page is unsupported or no populated functions are listed.
+command: LC_ALL=C bmc_pcie.py function
+---
+id: sutton-bmc/storage
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 12. Check storage devices, NVMe namespaces and controllers
+purpose: |
+  Verify that the BMC identifies the host's drives and NVMe controllers
+  correctly. A controller can expose more than one storage namespace.
+steps: |
+  1. Open System Inventory > Storage and run the Checkbox command.
+     Open the private report on the DUT. Match drives by serial number
+     and model, not row order or Linux name.
+     For multiple namespaces on one NVMe controller, also match the
+     namespace ID (NSID). Do not count each namespace as a controller.
+  2. Compare manufacturer, protocol, model and media type. Revision is
+     the USB or NVMe specification version, not controller firmware.
+     Linux may label a virtual CD-ROM Optical. Enabled describes the
+     device state, not encryption. NA and N/A mean unavailable.
+  3. In Storage Controller Info, match each NVMe controller by serial
+     number and model, then compare FirmwareVersion. MemberId is a Linux
+     index. If the host has no NVMe controller, compare drives only.
+verification: |
+  Pass if the expected drives and controllers match and comparable fields
+  agree. Fail for a missing expected device or a persistent mismatch.
+  Report the model, NSID if applicable and differing field. Do not fail
+  solely for BMC-only virtual media. Skip if the feature is unsupported
+  or no devices can be identified reliably on both sides.
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_storage.py
+---
+id: sutton-bmc/fru-information
+unit: job
+plugin: user-interact-verify
+user: root
+category_id: in-band-ipmi
+summary: 13. Check BMC Field Replaceable Unit (FRU) product information
+purpose: |
+  Verify that the product details shown for each BMC FRU match its
+  local IPMI Product Information Area, not the board or chassis area.
+steps: |
+  1. Open FRU Information and run the Checkbox command.
+     Open the private report on the DUT. Under Available
+     FRU Devices, select each device ID in turn. Read Product Information.
+  2. Match the local record by Product Name and Product Serial Number,
+     not row order or board serial number. If the serial is unavailable,
+     use manufacturer and part number only if they uniquely identify it.
+  3. Compare language, manufacturer, product name, part number, product
+     version, serial number, asset tag and FRU file ID. Product Extra
+     joins multiple custom fields with semicolons. Compare each entry.
+  4. Compare Product Information Area Format Version only when reported
+     by both sources. It is not Product Version. N/A does not prove that
+     the field is blank on the device.
+verification: |
+  Pass if each identifiable product matches and comparable fields agree.
+  Fail for a missing expected product or a conflicting field. Record the
+  FRU device ID and field name, redacting serial numbers and asset tags.
+  Skip if FRU product information is unsupported or no record can be
+  identified reliably. Explain which identifying fields were unavailable.
+command: |
+  report=$(mktemp /run/checkbox-bmc.XXXXXXXXXX) || exit 1
+  printf 'Private report on DUT: %s\n' "$report"
+  exec >>"$report" 2>&1
+  LC_ALL=C bmc_fru.py

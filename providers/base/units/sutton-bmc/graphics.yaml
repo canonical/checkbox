@@ -1,0 +1,93 @@
+unit: job
+plugin: manual
+category_id: graphics
+id: sutton-bmc/gpu_drivers
+summary: 21. Check GPU drivers and local desktop usability
+purpose: |
+  Priority: P1. Repeat for approved Intel, AMD, and NVIDIA models and
+  outputs; test single-GPU and multi-GPU configurations separately.
+steps: |
+  1. Run lspci -nnk and record device, driver, and Xorg or Wayland
+     session type.
+  2. Compare each GPU's driver (such as i915, xe, amdgpu, or nvidia)
+     with the approved release-image configuration.
+  3. Log in using the selected local display output. Open apps,
+     type, move windows, and play the approved sample video.
+verification: |
+  Drivers match the hardware and approved image; the desktop is
+  usable without persistent black screens, corruption, flicker,
+  or frozen output.
+---
+unit: job
+plugin: manual
+category_id: graphics
+id: sutton-bmc/mirror_displays
+summary: 22. Check Mirror mode on multiple local displays
+purpose: |
+  Priority: P1. Requires two supported monitors, an approved GPU
+  combination, the production desktop, and a common supported mode.
+  Repeat for approved Intel, AMD, and NVIDIA multi-monitor topologies.
+steps: |
+  1. Connect the monitors according to the test topology and record
+     the output interfaces.
+  2. Select Mirror in Ubuntu Displays settings and confirm all
+     monitors show the same desktop.
+  3. Move windows and pointer, play video, and try approved modes.
+  4. Reboot and check behavior against release requirements.
+verification: |
+  All monitors mirror the desktop and remain usable without
+  visual corruption or frozen output.
+---
+unit: job
+plugin: manual
+category_id: graphics
+id: sutton-bmc/join_displays
+summary: 23. Check Join mode on multiple local displays
+purpose: |
+  Priority: P1. Repeat for approved Intel, AMD, and NVIDIA
+  multi-monitor topologies.
+steps: |
+  1. Select Join in Ubuntu Displays settings; configure layout
+     and primary display.
+  2. Move pointer and windows across every monitor boundary,
+     maximize apps on each monitor, and play video.
+  3. Switch between approved modes; reboot and verify behavior
+     against release requirements.
+verification: |
+  The extended desktop matches the configured layout; windows and
+  pointer move across boundaries, and all monitors remain usable
+  without corruption or frozen output.
+---
+unit: job
+plugin: manual
+category_id: graphics
+id: sutton-bmc/graphics_test_selection
+summary: 24. Review BMC graphics test selection and skip reasons
+purpose: |
+  Priority: P1. Applies to approved local GPU and headless BMC graphics
+  configurations. BMC-only 3D acceleration skipping remains for discussion.
+steps: |
+  1. Run glxgears on normal Intel, AMD, and NVIDIA display outputs
+     where applicable; this is not a complete graphics automation suite.
+  2. Confirm presence of ASPEED PCI device 1a03:2000.
+  3. Run applicable BMC 2D, display, and input tests.
+  4. Review the skip reason for each 3D test and every failure.
+verification: |
+  Normal GPU graphics tests retain their existing requirements.
+  Record an explicit reason for any proposed BMC-only 3D skip
+  based on ASPEED capability limitations; do not silently skip tests.
+---
+unit: job
+plugin: manual
+category_id: graphics
+id: sutton-bmc/ast_driver
+summary: 25. Check the ASPEED ast driver in headless Ubuntu
+purpose: 'Priority: P1. Applies to systems with ASPEED PCI ID 1a03:2000.'
+steps: |
+  1. Boot Ubuntu and log in through KVM.
+  2. Run lspci -Dnnk -d 1a03:2000; record the kernel driver in use
+     and relevant kernel messages.
+  3. Check that the desktop is visible and usable through KVM.
+verification: |
+  The ASPEED display device is present and bound to ast; a built-in
+  driver is valid even when lsmod does not list a module.

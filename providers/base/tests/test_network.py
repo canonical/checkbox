@@ -182,6 +182,15 @@ class IPerfPerfomanceTestTests(unittest.TestCase):
             test.run_one_thread("iperf3 -c host", 5201)
         self.assertEqual(test._results, ["partial output"])
 
+    def test_fixed_client_port_preserves_the_server_port(self):
+        test = self.make_iperf_test(client_port=42000, num_threads=1)
+        with patch("network.check_output", return_value="report") as execute:
+            test.run_one_thread("iperf3 -c host -R", 5201)
+        self.assertEqual(
+            execute.call_args[0][0],
+            ["iperf3", "-c", "host", "-R", "-p", "5201", "--cport", "42000"],
+        )
+
     def test_run_one_thread_unable_to_connect(self):
         test = self.make_iperf_test()
         exc = CalledProcessError(1, "cmd")
@@ -1415,6 +1424,45 @@ class InterfaceClassTest(unittest.TestCase):
         ]
 
         self.assertEqual(self.obj_intf.max_speed, 0)
+
+
+class ClientPortCommandLineTests(unittest.TestCase):
+    def parse(self, options):
+        argv = ["network.py", "test", "-i", "eth0", "-t", "iperf"] + options
+        with patch("sys.argv", argv), patch(
+            "network.interface_test", return_value=0
+        ) as handler:
+            handler.__name__ = "interface_test"
+            network.main()
+        return handler.call_args[0][0]
+
+    def test_fixed_client_port_allows_multiple_runs(self):
+        options = ["-3", "--num-threads", "1", "--client-port", "42000"]
+        args = self.parse(options + ["--num_runs", "2"])
+        self.assertEqual((args.client_port, args.num_runs), (42000, 2))
+
+    def test_fixed_client_port_requires_single_iperf3_worker(self):
+        valid = ["-3", "--num-threads", "1", "--client-port", "42000"]
+        self.assertEqual(self.parse(valid).client_port, 42000)
+        for options, message in (
+            (valid[1:], "requires -t iperf and -3"),
+            (
+                valid + ["-t", "stress"],
+                "requires -t iperf and -3",
+            ),
+            (valid[:1] + valid[3:], "requires --num-threads 1"),
+            (valid[:-1] + ["0"], "must be 1..65535 (got 0)"),
+            (valid[:-1] + ["65536"], "must be 1..65535 (got 65536)"),
+        ):
+            stderr = StringIO()
+            with self.subTest(options=options), redirect_stderr(stderr):
+                with self.assertRaises(SystemExit) as error:
+                    self.parse(options)
+                self.assertEqual(error.exception.code, 2)
+                self.assertIn(message, stderr.getvalue())
+
+    def test_client_port_defaults_to_none(self):
+        self.assertIsNone(self.parse(["-3"]).client_port)
 
 
 if __name__ == "__main__":

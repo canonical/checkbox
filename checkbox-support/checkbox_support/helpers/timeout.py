@@ -33,8 +33,22 @@ from collections.abc import Callable
 from contextlib import suppress
 from functools import partial, wraps
 from queue import Empty
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import patch
+
+if TYPE_CHECKING:
+    # `multiprocessing.Queue` is a function at runtime, typeshed says:
+    # "Avoid using `multiprocessing.Queue` as a type annotation;
+    # use imports from multiprocessing.queues instead."
+    # https://github.com/python/typeshed/blob/main/stdlib/multiprocessing/__init__.pyi
+    from multiprocessing.queues import Queue as QueueT  # avoid name clash
+    from typing import ParamSpec, TypeVar
+
+    # this allows type checkers and LSPs to tie param and rtypes together
+    # but doesn't actually introduce runtime behavior
+    P = ParamSpec("P")
+    R = TypeVar("R")
+
 
 # The inner function `_f` in run_with_timeout may be a closure and cannot be
 # pickled, so it requires the "fork" start method. Python 3.14 changed the
@@ -67,14 +81,14 @@ def kill_tree(pid: int):
     would rather avoid it
     """
     if shutil.which("bash"):
-        return subprocess.run(["bash", "-c", f"kill -9 -{pid}"])
+        return subprocess.run(["bash", "-c", f"kill -9 -{pid}"], check=False)
     elif shutil.which("zsh"):
-        return subprocess.run(["zsh", "-c", f"kill -9 -{pid}"])
+        return subprocess.run(["zsh", "-c", f"kill -9 -{pid}"], check=False)
     with suppress(subprocess.CalledProcessError):
         # if SHELL is sh or doesn't support -XX pid, this will fail
         return subprocess.check_call(f"kill -9 -{pid}", shell=True)
     # lets at least kill the direct pid
-    return subprocess.run(f"kill -9 {pid}", shell=True)
+    return subprocess.run(f"kill -9 {pid}", check=False, shell=True)
 
 
 # the correct way to do this after 3.12 is
@@ -82,8 +96,11 @@ def kill_tree(pid: int):
 #     f: Callable[P, R], timeout_s: float, *args: P.args, **kwargs: P.kwargs
 # ) -> R:
 def run_with_timeout(
-    f: "Callable[..., Any]", timeout_s: float, *args: Any, **kwargs: Any
-) -> Any:
+    f: "Callable[P, R]",
+    timeout_s: float,
+    *args: "P.args",
+    **kwargs: "P.kwargs",
+) -> "R":
     """
     Runs a function with the given args and kwargs. If the function doesn't
     terminate within timeout_s seconds, this raises TimeoutError the function
@@ -92,10 +109,10 @@ def run_with_timeout(
     Note: the function, *args and **kwargs must be picklable to use this.
     """
     assert timeout_s > 0, "Timeout must be more than 0"
-    result_queue = Queue()
-    exception_queue = Queue()
+    result_queue: "QueueT[R]" = Queue()
+    exception_queue: "QueueT[BaseException]" = Queue()
 
-    def _f(*args, **kwargs):
+    def _f(*args: "P.args", **kwargs: "P.kwargs"):
         os.setsid()
         try:
             result = f(*args, **kwargs)
@@ -147,12 +164,18 @@ def run_with_timeout(
     except BaseException:
         # If an exception is raised in the main process, we will kill the
         # process tree
+        assert process.pid
+        # non-null guaranteed by .start()
+        # this just makes the type checker happy
         kill_tree(process.pid)
         # Re-raise so the parent can exit
         raise
 
     if process.is_alive():
         # this tries to kill the whole process tree, not just the child.
+        assert process.pid
+        # non-null guaranteed by .start()
+        # this just makes the type checker happy
         kill_tree(process.pid)
         raise TimeoutError(f"Task unable to finish in {timeout_s}s")
 
@@ -181,9 +204,9 @@ def timeout(timeout_s: float):
     function doesn't terminate within the timeout, raises TimeoutError
     """
 
-    def timeout_timeout_s(f: "Callable[..., Any]"):
+    def timeout_timeout_s(f: "Callable[P, R]"):
         @wraps(f)
-        def _f(*args: Any, **kwargs: Any):
+        def _f(*args: "P.args", **kwargs: "P.kwargs"):
             return run_with_timeout(f, timeout_s, *args, **kwargs)
 
         return _f
@@ -192,8 +215,11 @@ def timeout(timeout_s: float):
 
 
 def fake_run_with_timeout(
-    f: "Callable[..., Any]", timeout_s: float, *args: Any, **kwargs: Any
-):
+    f: "Callable[P, R]",
+    timeout_s: float,
+    *args: "P.args",
+    **kwargs: "P.kwargs",
+) -> "R":
     return f(*args, **kwargs)
 
 

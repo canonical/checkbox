@@ -240,3 +240,11 @@ class TestTimeoutExec(TestCase):
         # finally the function tried to call kill without the - as a last ditch
         # tentative
         self.assertTrue(run_mock.called)
+
+    @patch("shutil.which", side_effect=lambda shell: shell == "zsh")
+    @patch("subprocess.run")
+    def test_kill_tree_zsh(self, run_mock, which_mock):
+        kill_tree(123)
+        run_mock.assert_called_once_with(
+            ["zsh", "-c", "kill -9 -123"], check=False
+        )

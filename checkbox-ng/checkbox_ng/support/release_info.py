@@ -10,7 +10,7 @@ def get_release_file_content():
         return fp.read()
 
 
-def get_release_info():
+def get_release_info() -> "dict[str, str]":
 
     release_file_content = get_release_file_content()
 
